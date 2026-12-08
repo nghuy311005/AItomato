@@ -1,0 +1,37 @@
+{
+  "expo": {
+    "name": "TomatoCare AI",
+    "slug": "tomatocare-ai",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSCameraUsageDescription": "TomatoCare AI cần quyền truy cập camera để chụp ảnh lá cà chua phục vụ chẩn đoán bệnh.",
+        "NSPhotoLibraryUsageDescription": "TomatoCare AI cần quyền truy cập thư viện ảnh để chọn ảnh lá cà chua cần phân tích."
+      }
+    },
+    "android": {
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.READ_MEDIA_IMAGES"
+      ]
+    },
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Cho phép TomatoCare AI sử dụng camera để quét lá cà chua."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Cho phép TomatoCare AI chọn ảnh lá cà chua từ thư viện."
+        }
+      ]
+    ]
+  }
+}
