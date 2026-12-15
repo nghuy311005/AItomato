@@ -1,7 +1,7 @@
-import { Image, Platform } from 'react-native';
+import { Image } from 'react-native';
+import * as FileSystem from 'expo-file-system/legacy';
 import {
   API_BASE_URL,
-  API_TIMEOUT_MS,
   USE_REAL_BACKEND,
 } from '../config/constants';
 import {
@@ -14,7 +14,6 @@ import {
 import { compressLeafImage } from '../utils/imageCompressor';
 import {
   ALL_DISEASES,
-  fetchWithTimeout,
   getDiseaseById,
   normalizeDiseaseId,
   simulateNetworkDelay,
@@ -134,10 +133,11 @@ const pickDiseaseFromUriHash = (uri: string): DiseaseInfo => {
 };
 
 const mapNormalizedBboxToPercent = (
-  bbox: [number, number, number, number],
+  bbox: [number, number, number, number] | undefined,
   label: string
 ): BoundingBox => {
-  const [xMin, yMin, xMax, yMax] = bbox;
+  const [xMin, yMin, xMax, yMax] =
+    Array.isArray(bbox) && bbox.length === 4 ? bbox : [0.15, 0.15, 0.85, 0.85];
   const x = Math.max(0, Math.min(90, Math.round(xMin * 100)));
   const y = Math.max(0, Math.min(90, Math.round(yMin * 100)));
   const width = Math.max(10, Math.min(100 - x, Math.round((xMax - xMin) * 100)));
@@ -192,40 +192,10 @@ const resolveSourceUri = (
   return imageUri;
 };
 
-const buildImageFormData = async (
-  uploadUri: string
-): Promise<FormData> => {
-  const normalizedUri = normalizeUploadUri(uploadUri);
-  const mimeType = inferMimeTypeFromUri(normalizedUri);
-  const ext =
-    mimeType === 'image/png'
-      ? 'png'
-      : mimeType === 'image/webp'
-      ? 'webp'
-      : 'jpg';
-  const fileName = `leaf_scan.${ext}`;
-  const formData = new FormData();
-
-  if (Platform.OS === 'web') {
-    const webBlobResponse = await fetch(normalizedUri);
-    const blob = await webBlobResponse.blob();
-    const webPart =
-      typeof File !== 'undefined'
-        ? new File([blob], fileName, { type: mimeType })
-        : blob;
-    formData.append('file', webPart);
-    return formData;
-  }
-
-  // React Native native FormData requires a plain { uri, name, type } descriptor.
-  formData.append('file', {
-    uri: normalizedUri,
-    name: fileName,
-    type: mimeType,
-  } as any);
-
-  return formData;
-};
+const sleep = (ms: number): Promise<void> =>
+  new Promise<void>((resolve) => {
+    setTimeout(() => resolve(), ms);
+  });
 
 export class InvalidLeafImageError extends Error {
   readonly errorCode = 'NOT_A_TOMATO_LEAF';
@@ -252,63 +222,80 @@ export const diagnoseTomatoLeaf = async ({
 
   if (USE_REAL_BACKEND && !isVirtualSample) {
     try {
-      const formData = await buildImageFormData(normalizedUri);
+      let uploadUri = normalizedUri;
 
-      // Omit Content-Type header so React Native attaches multipart/form-data with boundary automatically.
-      const response = await fetchWithTimeout(
+      if (uploadUri.startsWith('http://') || uploadUri.startsWith('https://')) {
+        const tempPath = `${FileSystem.cacheDirectory}leaf_scan_${Date.now()}.jpg`;
+        const downloaded = await FileSystem.downloadAsync(uploadUri, tempPath);
+        uploadUri = downloaded.uri;
+      }
+
+      console.log(`[diagnosisApi] FileSystem.uploadAsync -> ${API_BASE_URL}/diagnose`);
+
+      const uploadResult = await FileSystem.uploadAsync(
         `${API_BASE_URL}/diagnose`,
+        uploadUri,
         {
-          method: 'POST',
+          httpMethod: 'POST',
+          uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+          fieldName: 'file',
+          mimeType: inferMimeTypeFromUri(uploadUri),
           headers: {
             Accept: 'application/json',
           },
-          body: formData,
-        },
-        API_TIMEOUT_MS
+        }
       );
 
-      if (!response.ok) {
-        if (response.status === 422) {
-          let serverMessage =
-            'Hình ảnh không rõ ràng hoặc không phải lá cà chua. Vui lòng chụp lại cận cảnh mặt lá đủ ánh sáng.';
-          try {
-            const errPayload = (await response.json()) as {
-              detail?: string;
-              error_code?: string;
-            };
-            if (errPayload?.detail) {
-              serverMessage = errPayload.detail;
-            }
-          } catch {
-            // Keep default Vietnamese guardrail message if response body is not JSON
+      if (uploadResult.status === 422) {
+        let serverMessage =
+          'Hình ảnh không rõ ràng hoặc không phải lá cà chua. Vui lòng chụp lại cận cảnh mặt lá đủ ánh sáng.';
+        try {
+          const errPayload = JSON.parse(uploadResult.body || '{}') as {
+            detail?: string;
+          };
+          if (errPayload?.detail) {
+            serverMessage = errPayload.detail;
           }
-          throw new InvalidLeafImageError(serverMessage);
+        } catch {
+          // Giữ thông báo mặc định
         }
-
-        const errorText = await response.text().catch(() => '');
-        throw new Error(`HTTP ${response.status}: ${errorText}`);
+        await sleep(350);
+        throw new InvalidLeafImageError(serverMessage);
       }
 
-      const data = (await response.json()) as BackendDiagnosisResponse;
+      if (uploadResult.status < 200 || uploadResult.status >= 300) {
+        throw new Error(`HTTP ${uploadResult.status}: ${uploadResult.body}`);
+      }
+
+      const data = JSON.parse(uploadResult.body) as BackendDiagnosisResponse;
       const mappedDiseaseId = normalizeDiseaseId(data.disease_id);
-      const confidence = Number(data.confidence.toFixed(1));
+      const localFallbackInfo = getDiseaseById(mappedDiseaseId);
+      const confidence = Number((data.confidence ?? 95.0).toFixed(1));
+      const severityPct = Number((data.severity_pct ?? 0).toFixed(1));
+      const diseaseNameVi = data.name_vi || localFallbackInfo.name_vi;
+
+      console.log(`[diagnosisApi] LIVE_BACKEND OK: ${data.disease_id} (${confidence}%)`);
+
+      await sleep(250);
 
       return {
         id: `diag-${Date.now()}`,
         diseaseId: mappedDiseaseId,
-        diseaseNameVi: data.name_vi,
-        diseaseNameEn: data.name_en,
+        diseaseNameVi,
+        diseaseNameEn: data.name_en || localFallbackInfo.name_en,
         confidence,
-        severity: data.severity_level,
-        affectedAreaPercent: Number(data.severity_pct.toFixed(1)),
+        severity:
+          data.severity_level ||
+          inferSeverityFromDisease(localFallbackInfo, severityPct),
+        affectedAreaPercent: severityPct,
         boundingBox: mapNormalizedBboxToPercent(
           data.bbox,
-          `${data.name_vi} (${confidence}%)`
+          `${diseaseNameVi} (${confidence}%)`
         ),
-        imageUri: normalizedUri,
+        imageUri: uploadUri,
         isSampleImage: Boolean(preset),
         timestamp: new Date().toISOString(),
-        inferenceTimeMs: data.inference_time_ms,
+        inferenceTimeMs: data.inference_time_ms ?? 120,
         vietgapProtocol: data.vietgap_protocol,
       };
     } catch (error) {
