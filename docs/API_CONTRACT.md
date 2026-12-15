@@ -8,7 +8,8 @@ Tài liệu này quy định chuẩn giao tiếp HTTP/JSON giữa **Mobile App (
 
 | Thuộc tính | Giá trị |
 | :--- | :--- |
-| **Base URL (Local)** | `http://localhost:8000` (hoặc `http://<LAN-IP>:8000` khi chạy trên thiết bị thật / Expo) |
+| **Base URL (LAN / Expo)** | `http://192.168.1.4:8000/api/v1` (cấu hình tại `mobile-app/src/config/constants.ts`, thay IP khi đổi mạng Wi-Fi) |
+| **Chế độ kết nối Mobile** | `USE_REAL_BACKEND = true`, timeout `10000 ms` (`10s`), tự động fallback sang dữ liệu VietGAP nội bộ nếu mất kết nối |
 | **API Prefix** | `/api/v1` |
 | **Định dạng dữ liệu** | `application/json; charset=utf-8` (trừ endpoint upload ảnh dùng `multipart/form-data`) |
 | **CORS** | Cho phép tất cả origin (`allow_origins=["*"]`) phục vụ phát triển & demo |

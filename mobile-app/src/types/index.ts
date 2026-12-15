@@ -19,6 +19,43 @@ export type DiseaseCategory =
   | 'Côn trùng'
   | 'Virus';
 
+export interface BackendVietGAPProtocol {
+  primary_medicine: string;
+  dosage_20l: string;
+  rotation_medicine: string;
+  phi_days: number;
+  prevention_vi: string;
+}
+
+export interface BackendDiagnosisResponse {
+  disease_id: string;
+  name_vi: string;
+  name_en: string;
+  confidence: number;
+  severity_pct: number;
+  severity_level: SeverityLevel;
+  bbox: [number, number, number, number];
+  inference_time_ms: number;
+  vietgap_protocol: BackendVietGAPProtocol;
+}
+
+export interface BackendWeatherAlertResponse {
+  location: string;
+  temperature_c: number;
+  humidity_pct: number;
+  risk_level: string;
+  alert_message_vi: string;
+}
+
+export interface BackendChatRequest {
+  message: string;
+}
+
+export interface BackendChatResponse {
+  reply: string;
+  source: string;
+}
+
 export interface VietGapProtocol {
   primary_medicine: string;
   dosage: string;
@@ -61,6 +98,8 @@ export interface DiagnosisResult {
   imageUri: string;
   isSampleImage?: boolean;
   timestamp: string;
+  inferenceTimeMs?: number;
+  vietgapProtocol?: BackendVietGAPProtocol;
   plotId?: string;
   plotName?: string;
   notes?: string;
@@ -114,6 +153,7 @@ export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
   timestamp: string;
+  source?: string;
   suggestedDiseaseId?: string;
   quickReplies?: string[];
 }

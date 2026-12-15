@@ -8,13 +8,18 @@ Tài liệu hướng dẫn trình diễn trực tiếp hệ thống **TomatoCare
 
 1. **Khởi động Backend API (`backend-api/`):**
    - Mở terminal tại `backend-api/`, chạy:
-     ```bash
-     uvicorn app.main:app --host 0.0.0.0 --port 8000
+     ```powershell
+     .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 0.0.0.0 --port 8000
      ```
-   - Kiểm tra nhanh `GET http://localhost:8000/health` trả về `"model_loaded": true` (đảm bảo `models/tomato_best.pt` đã nạp sẵn vào RAM).
+   - Kiểm tra nhanh `GET http://192.168.1.4:8000/health` (hoặc `http://localhost:8000/health`) trả về `"model_loaded": true` (đảm bảo `models/tomato_best.pt` đã nạp sẵn vào RAM).
    - Mở sẵn tab trình duyệt `http://localhost:8000/docs` (Swagger UI) để sẵn sàng chứng minh API hoạt động thực tế nếu Hội đồng hỏi kỹ thuật Backend.
 2. **Khởi động Mobile App (`mobile-app/`):**
-   - Mở sẵn Expo Go / Android Emulator / Simulator ở màn hình **Đăng nhập (`LoginScreen`)**.
+   - Kiểm tra `API_BASE_URL` trong `mobile-app/src/config/constants.ts` khớp địa chỉ IPv4 LAN của máy chủ (`http://192.168.1.4:8000/api/v1`, `USE_REAL_BACKEND = true`).
+   - Mở terminal thứ hai tại `mobile-app/`, chạy:
+     ```powershell
+     npx expo start
+     ```
+   - Mở Expo Go (quét QR trên điện thoại cùng Wi-Fi) hoặc Android Emulator/iOS Simulator ở màn hình **Đăng nhập (`LoginScreen`)**. Hệ thống Mobile sử dụng thanh điều hướng 5 tab hoàn chỉnh: **Trang chủ**, **Vườn cây**, **Quét AI**, **Thư viện**, **Trợ lý AI** (không còn tab Bản đồ/Heatmap).
 3. **Chuẩn bị ảnh kiểm thử (nếu chụp/upload ảnh thật):**
    - Lưu sẵn 1–2 ảnh lá cà chua bị bệnh (VD: *Mốc sương muộn / Late Blight*) trong thư viện ảnh thiết bị, hoặc sử dụng ngay tính năng **Ảnh mẫu thử nghiệm** tích hợp trong `CameraScanScreen`.
 4. **Thông tin tài khoản demo nhanh:**

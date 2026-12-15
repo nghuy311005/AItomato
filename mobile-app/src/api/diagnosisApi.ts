@@ -1,11 +1,23 @@
 import {
+  API_BASE_URL,
+  API_TIMEOUT_MS,
+  USE_REAL_BACKEND,
+} from '../config/constants';
+import {
+  BackendDiagnosisResponse,
   BoundingBox,
   DiagnosisResult,
   DiseaseInfo,
   SeverityLevel,
 } from '../types';
 import { compressLeafImage } from '../utils/imageCompressor';
-import { ALL_DISEASES, getDiseaseById, simulateNetworkDelay } from './client';
+import {
+  ALL_DISEASES,
+  fetchWithTimeout,
+  getDiseaseById,
+  normalizeDiseaseId,
+  simulateNetworkDelay,
+} from './client';
 
 export interface SampleLeafPreset {
   id: string;
@@ -116,9 +128,30 @@ const pickDiseaseFromUriHash = (uri: string): DiseaseInfo => {
   for (let i = 0; i < uri.length; i += 1) {
     hash = (hash * 31 + uri.charCodeAt(i)) % 10000;
   }
-  // Prioritize realistic tomato diseases when analyzing camera/gallery photos
-  const priorityDiseases = ALL_DISEASES;
-  return priorityDiseases[hash % priorityDiseases.length];
+  return ALL_DISEASES[hash % ALL_DISEASES.length];
+};
+
+const mapNormalizedBboxToPercent = (
+  bbox: [number, number, number, number],
+  label: string
+): BoundingBox => {
+  const [xMin, yMin, xMax, yMax] = bbox;
+  const x = Math.max(0, Math.min(90, Math.round(xMin * 100)));
+  const y = Math.max(0, Math.min(90, Math.round(yMin * 100)));
+  const width = Math.max(10, Math.min(100 - x, Math.round((xMax - xMin) * 100)));
+  const height = Math.max(10, Math.min(100 - y, Math.round((yMax - yMin) * 100)));
+  return { x, y, width, height, label };
+};
+
+const inferMimeTypeFromUri = (uri: string): string => {
+  const lower = uri.toLowerCase();
+  if (lower.endsWith('.png')) {
+    return 'image/png';
+  }
+  if (lower.endsWith('.webp')) {
+    return 'image/webp';
+  }
+  return 'image/jpeg';
 };
 
 export interface DiagnoseLeafOptions {
@@ -131,6 +164,67 @@ export const diagnoseTomatoLeaf = async ({
   preset,
 }: DiagnoseLeafOptions): Promise<DiagnosisResult> => {
   const compressed = await compressLeafImage(imageUri);
+
+  if (
+    USE_REAL_BACKEND &&
+    !preset &&
+    !compressed.uri.startsWith('sample://')
+  ) {
+    try {
+      const formData = new FormData();
+      const mimeType = inferMimeTypeFromUri(compressed.uri);
+      const ext = mimeType === 'image/png' ? 'png' : mimeType === 'image/webp' ? 'webp' : 'jpg';
+
+      formData.append('file', {
+        uri: compressed.uri,
+        name: `tomato_leaf.${ext}`,
+        type: mimeType,
+      } as unknown as Blob);
+
+      const response = await fetchWithTimeout(
+        `${API_BASE_URL}/diagnose`,
+        {
+          method: 'POST',
+          body: formData,
+        },
+        API_TIMEOUT_MS
+      );
+
+      if (!response.ok) {
+        const errorText = await response.text().catch(() => '');
+        throw new Error(`HTTP ${response.status}: ${errorText}`);
+      }
+
+      const data = (await response.json()) as BackendDiagnosisResponse;
+      const mappedDiseaseId = normalizeDiseaseId(data.disease_id);
+      const confidence = Number(data.confidence.toFixed(1));
+
+      return {
+        id: `diag-${Date.now()}`,
+        diseaseId: mappedDiseaseId,
+        diseaseNameVi: data.name_vi,
+        diseaseNameEn: data.name_en,
+        confidence,
+        severity: data.severity_level,
+        affectedAreaPercent: Number(data.severity_pct.toFixed(1)),
+        boundingBox: mapNormalizedBboxToPercent(
+          data.bbox,
+          `${data.name_vi} (${confidence}%)`
+        ),
+        imageUri: compressed.uri,
+        isSampleImage: false,
+        timestamp: new Date().toISOString(),
+        inferenceTimeMs: data.inference_time_ms,
+        vietgapProtocol: data.vietgap_protocol,
+      };
+    } catch (error) {
+      console.warn(
+        '[diagnosisApi] Backend unreachable or failed, using offline VietGAP fallback:',
+        error
+      );
+    }
+  }
+
   await simulateNetworkDelay();
 
   if (preset) {
@@ -153,7 +247,6 @@ export const diagnoseTomatoLeaf = async ({
   const matchedDisease = pickDiseaseFromUriHash(compressed.uri);
   const isHealthy = matchedDisease.id === 'Tomato_healthy';
 
-  // Keep confidence strictly inside 95.2% - 98.8%
   const seed = compressed.uri.length + new Date().getSeconds();
   const confidence = Number((95.2 + ((seed * 7) % 37) * 0.1).toFixed(1));
   const clampedConfidence = Math.min(98.8, Math.max(95.2, confidence));

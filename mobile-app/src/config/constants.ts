@@ -1,3 +1,7 @@
+export const API_BASE_URL = 'http://192.168.1.4:8000/api/v1';
+export const USE_REAL_BACKEND = true;
+export const API_TIMEOUT_MS = 10000;
+
 export const COLORS = {
   primary: '#1B5E20',
   accent: '#2E7D32',

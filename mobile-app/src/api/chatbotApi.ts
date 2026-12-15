@@ -1,5 +1,20 @@
-import { ChatMessage, DiseaseInfo } from '../types';
-import { ALL_DISEASES, getDiseaseById, simulateNetworkDelay } from './client';
+import {
+  API_BASE_URL,
+  API_TIMEOUT_MS,
+  USE_REAL_BACKEND,
+} from '../config/constants';
+import {
+  BackendChatRequest,
+  BackendChatResponse,
+  ChatMessage,
+  DiseaseInfo,
+} from '../types';
+import {
+  ALL_DISEASES,
+  fetchWithTimeout,
+  getDiseaseById,
+  simulateNetworkDelay,
+} from './client';
 
 export const SUGGESTED_CHAT_QUESTIONS: string[] = [
   'Cách trị bệnh Mốc sương muộn chuẩn VietGAP?',
@@ -52,6 +67,14 @@ const DISEASE_KEYWORDS: { diseaseId: string; keywords: string[] }[] = [
   },
 ];
 
+const inferSuggestedDiseaseId = (text: string): string | undefined => {
+  const lowered = text.toLowerCase();
+  const matched = DISEASE_KEYWORDS.find((entry) =>
+    entry.keywords.some((kw) => lowered.includes(kw))
+  );
+  return matched?.diseaseId;
+};
+
 const formatDiseaseAdvice = (disease: DiseaseInfo): string => {
   const { vietgap_protocol: proto } = disease;
   const rotations =
@@ -74,8 +97,65 @@ const formatDiseaseAdvice = (disease: DiseaseInfo): string => {
 export const askAgronomistAi = async (
   question: string
 ): Promise<ChatMessage> => {
+  const trimmedQuestion = question.trim();
+
+  if (USE_REAL_BACKEND && trimmedQuestion.length > 0) {
+    try {
+      const payload: BackendChatRequest = { message: trimmedQuestion };
+      const response = await fetchWithTimeout(
+        `${API_BASE_URL}/chat`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(payload),
+        },
+        API_TIMEOUT_MS
+      );
+
+      if (!response.ok) {
+        const errorText = await response.text().catch(() => '');
+        throw new Error(`HTTP ${response.status}: ${errorText}`);
+      }
+
+      const data = (await response.json()) as BackendChatResponse;
+      const suggestedDiseaseId =
+        inferSuggestedDiseaseId(trimmedQuestion) ??
+        inferSuggestedDiseaseId(data.reply);
+      const matchedDisease = suggestedDiseaseId
+        ? getDiseaseById(suggestedDiseaseId)
+        : undefined;
+
+      return {
+        id: `msg-ai-${Date.now()}`,
+        role: 'assistant',
+        content: data.reply,
+        source: data.source,
+        timestamp: new Date().toISOString(),
+        suggestedDiseaseId,
+        quickReplies: matchedDisease
+          ? [
+              `Xem chi tiết ${matchedDisease.name_vi}`,
+              'Thời gian cách ly (PHI) là bao lâu?',
+              'Độ ẩm 88% cần lưu ý gì?',
+            ]
+          : [
+              'Cách trị Mốc sương muộn',
+              'Thuốc trừ Nhện đỏ bình 20L',
+              'Cách phòng bệnh mùa ẩm 88%',
+            ],
+      };
+    } catch (error) {
+      console.warn(
+        '[chatbotApi] Backend unreachable or failed, using offline VietGAP rule engine:',
+        error
+      );
+    }
+  }
+
   await simulateNetworkDelay();
-  const q = question.toLowerCase().trim();
+  const q = trimmedQuestion.toLowerCase();
 
   let replyContent = '';
   let suggestedDiseaseId: string | undefined;
@@ -85,7 +165,6 @@ export const askAgronomistAi = async (
     'Cách phòng bệnh mùa ẩm 88%',
   ];
 
-  // Check if user asks for comparison between Early Blight and Septoria
   if (
     (q.includes('phân biệt') || q.includes('khác nhau')) &&
     (q.includes('cháy lá sớm') || q.includes('septoria'))
@@ -156,6 +235,7 @@ export const askAgronomistAi = async (
     id: `msg-ai-${Date.now()}`,
     role: 'assistant',
     content: replyContent,
+    source: 'offline_fallback',
     timestamp: new Date().toISOString(),
     suggestedDiseaseId,
     quickReplies,

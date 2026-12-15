@@ -1,4 +1,4 @@
-import { APP_CONFIG } from '../config/constants';
+import { API_TIMEOUT_MS, APP_CONFIG } from '../config/constants';
 import diseasesVietgap from '../data/diseases_vietgap.json';
 import diseaseLibrary from '../data/diseaseLibrary.json';
 import { DiseaseInfo } from '../types';
@@ -7,11 +7,29 @@ export const simulateNetworkDelay = (
   ms: number = APP_CONFIG.simulatedDelayMs
 ): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-const normalizeDiseaseId = (id: string): string => {
+export const normalizeDiseaseId = (id: string): string => {
   if (id === 'Spider_mites_Two-spotted_spider_mite') {
     return 'Spider_mites';
   }
   return id;
+};
+
+export const fetchWithTimeout = async (
+  url: string,
+  options: RequestInit = {},
+  timeoutMs: number = API_TIMEOUT_MS
+): Promise<Response> => {
+  const controller = new AbortController();
+  const timerId = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    return await fetch(url, {
+      ...options,
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timerId);
+  }
 };
 
 const rawCatalog = (
