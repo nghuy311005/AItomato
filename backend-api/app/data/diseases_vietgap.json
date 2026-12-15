@@ -1,0 +1,122 @@
+[
+  {
+    "disease_id": "Tomato_healthy",
+    "name_vi": "Lá cà chua khỏe mạnh",
+    "name_en": "Healthy Tomato Leaf",
+    "category": "Khỏe mạnh",
+    "symptoms_vi": "Phiến lá phẳng, màu xanh lục đồng đều từ cuống đến chóp lá; không xuất hiện đốm bệnh, vết cháy mép hay dấu hiệu côn trùng chích hút.",
+    "primary_medicine": "Không cần sử dụng thuốc BVTV",
+    "dosage_20l": "Không pha thuốc hóa học; có thể bổ sung phân bón lá Canxi-Bo (20ml/bình 20L) định kỳ 10–15 ngày/lần giúp chắc cuống hoa và chống nứt quả.",
+    "rotation_medicine": "Phân bón lá vi lượng Amino Acid hoặc Rong biển sinh học",
+    "phi_days": 0,
+    "prevention_vi": "Kiểm tra mặt dưới lá định kỳ 2–3 ngày/lần để phát hiện sớm sâu bệnh; duy trì tưới tiêu cân đối và theo dõi cảnh báo độ ẩm nhà kính."
+  },
+  {
+    "disease_id": "Bacterial_spot",
+    "name_vi": "Bệnh Đốm vi khuẩn",
+    "name_en": "Bacterial Spot",
+    "category": "Vi khuẩn",
+    "symptoms_vi": "Xuất hiện các chấm nhỏ sũng nước (1–3mm) trên lá non và lá bánh tẻ, sau chuyển màu nâu đen có viền vàng nhạt; khi nặng lá rách và rụng sớm, trên quả có nốt sần như ghẻ.",
+    "primary_medicine": "Kasumin 2SL (Kasugamycin)",
+    "dosage_20l": "Pha 30ml cho bình 20 lít nước (phun 2 bình/1.000m² vào sáng sớm hoặc chiều mát).",
+    "rotation_medicine": "Kocide 53.8DF (Copper Hydroxide - 25g/bình 20L) hoặc Starner 20WP (Oxolinic acid - 15g/bình 20L)",
+    "phi_days": 5,
+    "prevention_vi": "Xử lý hạt giống bằng nước ấm 50°C trong 25 phút trước khi gieo; tránh tỉa cành, bấm ngọn vào sáng sớm khi lá còn ướt sương để không tạo vết thương hở."
+  },
+  {
+    "disease_id": "Early_blight",
+    "name_vi": "Bệnh Mốc sương sớm (Cháy lá sớm)",
+    "name_en": "Early Blight",
+    "category": "Nấm bệnh",
+    "symptoms_vi": "Bệnh xuất hiện trước tiên trên lá già phía gốc với các đốm tròn nâu sẫm có vòng tròn đồng tâm xếp lớp giống hình bia bắn; xung quanh vết bệnh vàng úa, lá khô giòn và rụng dần từ dưới lên.",
+    "primary_medicine": "Score 250EC (Difenoconazole)",
+    "dosage_20l": "Pha 10ml cho bình 20 lít nước (tỉa bỏ lá già sát gốc bị nặng trước khi phun, lặp lại sau 7 ngày).",
+    "rotation_medicine": "Antracol 70WP (Propineb - 40g/bình 20L) hoặc Amistar Top 325SC (Azoxystrobin + Difenoconazole - 15ml/bình 20L)",
+    "phi_days": 7,
+    "prevention_vi": "Thu gom tiêu hủy sạch tàn dư cây trồng sau mỗi vụ; bón bổ sung Kali và Silic giúp cứng thành tế bào, hạn chế nấm Alternaria solani xâm nhập."
+  },
+  {
+    "disease_id": "Late_blight",
+    "name_vi": "Bệnh Mốc sương muộn (Cháy lá muộn)",
+    "name_en": "Late Blight",
+    "category": "Nấm bệnh",
+    "symptoms_vi": "Vết bệnh khởi phát ở mép hoặc chóp lá dạng mảng úng nước xanh tái, nhanh chóng chuyển nâu đen như bị bỏng nước sôi; sáng sớm mặt dưới lá phủ lớp tơ nấm trắng mịn như sương muối, có thể làm thối thân và quả trong 3–5 ngày khi độ ẩm > 85%.",
+    "primary_medicine": "Ridomil Gold 68WG (Metalaxyl-M + Mancozeb)",
+    "dosage_20l": "Pha 25g–30g cho bình 20 lít nước (phun sương mịn phủ đều hai mặt lá, tập trung kỹ mặt dưới lá).",
+    "rotation_medicine": "Revus Opti 440SC (Mandipropamid + Chlorothalonil - 30ml/bình 20L) hoặc Curzate M8 72WP (Cymoxanil + Mancozeb - 40g/bình 20L)",
+    "phi_days": 14,
+    "prevention_vi": "Tỉa lá chân tạo thông thoáng cho luống trồng, lên luống cao thoát nước tốt; mở cửa thông gió nhà kính hạ độ ẩm dưới 80% và tuyệt đối không tưới phun mưa buổi chiều tối."
+  },
+  {
+    "disease_id": "Leaf_Mold",
+    "name_vi": "Bệnh Mốc lá nhà kính",
+    "name_en": "Leaf Mold",
+    "category": "Nấm bệnh",
+    "symptoms_vi": "Mặt trên lá xuất hiện mảng đốm vàng nhạt hoặc xanh vàng không rõ ranh giới; mặt dưới lá tương ứng có lớp nấm mốc mịn như nhung màu trắng xám chuyển sang nâu ô-liu hoặc tím nhạt, phổ biến trong nhà kính ẩm cao.",
+    "primary_medicine": "Daconil 75WP (Chlorothalonil)",
+    "dosage_20l": "Pha 25g cho bình 20 lít nước (hướng vòi phun chếch từ dưới lên để thuốc bám đều lớp mốc ở mặt dưới lá).",
+    "rotation_medicine": "Topsin-M 70WP (Thiophanate-methyl - 20g/bình 20L) hoặc Nativo 750WG (Tebuconazole + Trifloxystrobin - 10g/bình 20L)",
+    "phi_days": 7,
+    "prevention_vi": "Mở thông gió nhà kính/nhà màng ban ngày để hạ độ ẩm không khí xuống dưới 80%; trồng mật độ hợp lý, tránh tán lá giao nhau quá rậm rạp."
+  },
+  {
+    "disease_id": "Septoria_leaf_spot",
+    "name_vi": "Bệnh Đốm lá Septoria",
+    "name_en": "Septoria Leaf Spot",
+    "category": "Nấm bệnh",
+    "symptoms_vi": "Xuất hiện rất nhiều đốm tròn nhỏ (2–4mm) trên lá già dưới thấp; tâm vết bệnh màu xám trắng, viền ngoài nâu sẫm và có chấm đen li ti (ổ bào tử) ở giữa, khiến lá vàng úa và rụng hàng loạt.",
+    "primary_medicine": "Manzate 200 80WP (Mancozeb)",
+    "dosage_20l": "Pha 40g cho bình 20 lít nước (ngắt bỏ lá gốc nhiễm bệnh trước khi phun bao vây tán lá phía trên).",
+    "rotation_medicine": "Ortiva 560SC (Azoxystrobin + Chlorothalonil - 25ml/bình 20L) hoặc Tilt Super 300EC (Difenoconazole + Propiconazole - 10ml/bình 20L)",
+    "phi_days": 7,
+    "prevention_vi": "Phủ màng phủ nông nghiệp hoặc rơm rạ lên mặt luống ngăn bào tử nấm từ đất bắn lên lá khi tưới; luân canh cây trồng khác họ Cà sau 2 vụ."
+  },
+  {
+    "disease_id": "Spider_mites_Two-spotted_spider_mite",
+    "name_vi": "Nhện đỏ hai chấm",
+    "name_en": "Two-spotted Spider Mite",
+    "category": "Côn trùng",
+    "symptoms_vi": "Mặt trên lá xuất hiện vô số chấm nhỏ li ti màu trắng vàng như bụi cám do nhện chích hút diệp lục; mặt dưới lá có mạng tơ mảnh và nhện nhỏ màu vàng xanh hoặc đỏ cam di chuyển, lá nặng chuyển màu đồng đỏ và khô cháy.",
+    "primary_medicine": "Ortus 5SC (Fenpyroximate) hoặc Radiant 60SC",
+    "dosage_20l": "Pha 15ml–20ml Ortus 5SC cho bình 20 lít nước (phun áp lực cao mặt dưới lá và đọt non; lặp lại sau 5 ngày để diệt lứa mới nở).",
+    "rotation_medicine": "Pegasus 500SC (Diafenthiuron - 20ml/bình 20L) hoặc Dầu khoáng sinh học SK Enspray 99EC (40ml/bình 20L, PHI 2 ngày)",
+    "phi_days": 5,
+    "prevention_vi": "Giữ ẩm hợp lý cho vườn vào mùa nắng nóng bằng tưới phun sương nhẹ buổi sáng; hạn chế lạm dụng thuốc trừ sâu phổ rộng làm chết thiên địch."
+  },
+  {
+    "disease_id": "Tomato_mosaic_virus",
+    "name_vi": "Bệnh Virus khảm lá cà chua",
+    "name_en": "Tomato Mosaic Virus (ToMV)",
+    "category": "Virus",
+    "symptoms_vi": "Phiến lá xuất hiện các mảng xanh đậm và xanh nhạt xen kẽ loang lổ như khảm; lá biến dạng, thu hẹp bản lá dạng lá dương xỉ, bề mặt gồ ghề nhăn nheo và lây cực nhanh qua tiếp xúc cơ học.",
+    "primary_medicine": "Chế phẩm tăng đề kháng Exin 4.5HP hoặc Chitosan sinh học (không có thuốc hóa học đặc trị virus)",
+    "dosage_20l": "Pha 20ml chế phẩm sinh học cho bình 20 lít nước để cô lập virus và kích thích cây ra đọt mới, kết hợp vi lượng Kẽm (Zn) và Amino Acid.",
+    "rotation_medicine": "Ningnanmycin 8SL (Thuốc kháng virus sinh học - 20ml/bình 20L) + Kẽm Chelate",
+    "phi_days": 1,
+    "prevention_vi": "Nhổ bỏ ngay cây bị bệnh nặng; khử trùng kéo tỉa cành và rửa tay bằng xà phòng hoặc sữa tươi 10% khi chuyển luống; tuyệt đối không hút thuốc lá trong vườn cà chua."
+  },
+  {
+    "disease_id": "Target_Spot",
+    "name_vi": "Bệnh Đốm vòng (Target Spot)",
+    "name_en": "Target Spot",
+    "category": "Nấm bệnh",
+    "symptoms_vi": "Vết bệnh ban đầu là các chấm nhỏ sũng nước trên lá già, mở rộng thành đốm tròn màu nâu nhạt viền sẫm có vòng đồng tâm mờ; phần mô giữa vết bệnh dễ thủng rách khi khô, quả xanh có thể bị lõm nâu đen.",
+    "primary_medicine": "Amistar 250SC (Azoxystrobin)",
+    "dosage_20l": "Pha 12ml–15ml cho bình 20 lít nước (phun đều tán lá từ dưới lên trên khi phát hiện vết bệnh đầu tiên).",
+    "rotation_medicine": "Score 250EC (Difenoconazole - 10ml/bình 20L) hoặc Rovral 50WP (Iprodione - 25g/bình 20L)",
+    "phi_days": 7,
+    "prevention_vi": "Tỉa bỏ cành lá vô hiệu dưới gốc để giảm ẩm độ tiểu khí hậu; tránh bón thừa phân đạm làm lá non mềm yếu dễ nhiễm nấm."
+  },
+  {
+    "disease_id": "Tomato_Yellow_Leaf_Curl_Virus",
+    "name_vi": "Bệnh Xoăn vàng lá cà chua (TYLCV)",
+    "name_en": "Tomato Yellow Leaf Curl Virus (TYLCV)",
+    "category": "Virus",
+    "symptoms_vi": "Lá ngọn non nhỏ lại rõ rệt, mép lá cuốn cong lên trên hình lòng thuyền, gân và mép lá vàng tươi; cây chùn ngọn ngừng cao, đốt thân ngắn tạo bụi rậm, rụng hoa hàng loạt và không đậu quả.",
+    "primary_medicine": "Oshin 20WP (Dinotefuran) hoặc Movento 150OD (diệt bọ phấn trắng môi giới truyền virus)",
+    "dosage_20l": "Pha 10g Oshin 20WP cho bình 20 lít nước (phun tập trung mặt dưới lá non và đọt cây vào sáng sớm khi bọ phấn trắng chưa bay nhiều).",
+    "rotation_medicine": "Radiant 60SC (Spinetoram - 15ml/bình 20L) hoặc Chess 50WG (Pymetrozine - 15g/bình 20L)",
+    "phi_days": 5,
+    "prevention_vi": "Treo bẫy dính màu vàng (15–20 bẫy/1.000m²) ngang tầm ngọn cây để bẫy bọ phấn trắng; nhổ bỏ cây nhiễm nặng vào túi nilon buộc kín trước khi tiêu hủy."
+  }
+]

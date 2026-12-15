@@ -1,0 +1,301 @@
+"""YOLOv8 leaf disease inference and OpenCV HSV severity analysis service."""
+
+from __future__ import annotations
+
+import json
+import logging
+import time
+from pathlib import Path
+from typing import Any, Optional
+
+import cv2
+import numpy as np
+from ultralytics import YOLO
+
+from app.core.config import settings
+from app.schemas.response_models import (
+    DiagnosisResponse,
+    SeverityLevel,
+    VietGAPProtocol,
+)
+
+logger = logging.getLogger(__name__)
+
+TOMATO_CLASSES: tuple[str, ...] = (
+    "Tomato_healthy",
+    "Bacterial_spot",
+    "Early_blight",
+    "Late_blight",
+    "Leaf_Mold",
+    "Septoria_leaf_spot",
+    "Spider_mites_Two-spotted_spider_mite",
+    "Tomato_mosaic_virus",
+    "Target_Spot",
+    "Tomato_Yellow_Leaf_Curl_Virus",
+)
+
+_CLASS_ALIAS_MAP: dict[str, str] = {
+    "healthy": "Tomato_healthy",
+    "tomato_healthy": "Tomato_healthy",
+    "bacterial_spot": "Bacterial_spot",
+    "early_blight": "Early_blight",
+    "late_blight": "Late_blight",
+    "leaf_mold": "Leaf_Mold",
+    "septoria_leaf_spot": "Septoria_leaf_spot",
+    "spider_mites": "Spider_mites_Two-spotted_spider_mite",
+    "spider_mites_two-spotted_spider_mite": "Spider_mites_Two-spotted_spider_mite",
+    "spider_mites two-spotted_spider_mite": "Spider_mites_Two-spotted_spider_mite",
+    "tomato_mosaic_virus": "Tomato_mosaic_virus",
+    "target_spot": "Target_Spot",
+    "tomato_yellow_leaf_curl_virus": "Tomato_Yellow_Leaf_Curl_Virus",
+}
+
+_HEALTHY_CLASS_ID = "Tomato_healthy"
+_HEALTHY_BBOX: list[float] = [0.05, 0.05, 0.95, 0.95]
+
+
+def load_vietgap_catalog(data_path: Optional[Path] = None) -> dict[str, dict[str, Any]]:
+    """Load the 10-class VietGAP disease knowledge base keyed by `disease_id`."""
+    target_path = data_path or settings.diseases_data_path
+    if not target_path.is_file():
+        raise FileNotFoundError(
+            f"VietGAP knowledge base file not found at '{target_path}'."
+        )
+
+    with target_path.open("r", encoding="utf-8") as fp:
+        records: list[dict[str, Any]] = json.load(fp)
+
+    return {entry["disease_id"]: entry for entry in records}
+
+
+class TomatoInferenceService:
+    """Singleton-style YOLOv8 classifier + OpenCV HSV lesion severity service."""
+
+    _instance: Optional[TomatoInferenceService] = None
+
+    def __init__(
+        self,
+        model_path: Optional[Path] = None,
+        data_path: Optional[Path] = None,
+    ) -> None:
+        resolved_model = Path(model_path) if model_path else settings.resolve_model_path()
+        if not resolved_model.is_file():
+            raise FileNotFoundError(
+                f"YOLOv8 weights file not found at '{resolved_model}'."
+            )
+
+        self.model_path: Path = resolved_model
+        self.model: YOLO = YOLO(str(resolved_model))
+        self.disease_catalog: dict[str, dict[str, Any]] = load_vietgap_catalog(data_path)
+        logger.info("Loaded TomatoCare YOLOv8 weights from %s", resolved_model)
+
+    @classmethod
+    def get_instance(cls) -> TomatoInferenceService:
+        """Return the shared singleton instance, initializing it if needed."""
+        if cls._instance is None:
+            cls._instance = cls()
+        return cls._instance
+
+    @staticmethod
+    def normalize_class_name(raw_name: str) -> str:
+        """Normalize YOLOv8 class label (stripping `Tomato___` prefix) to canonical ID."""
+        cleaned = raw_name.strip()
+        if cleaned.startswith("Tomato___"):
+            cleaned = cleaned[len("Tomato___") :]
+
+        if cleaned in TOMATO_CLASSES:
+            return cleaned
+
+        underscore_key = cleaned.lower().replace(" ", "_")
+        if underscore_key in _CLASS_ALIAS_MAP:
+            return _CLASS_ALIAS_MAP[underscore_key]
+
+        lowered_key = cleaned.lower()
+        if lowered_key in _CLASS_ALIAS_MAP:
+            return _CLASS_ALIAS_MAP[lowered_key]
+
+        return cleaned
+
+    def predict(self, image_bgr: np.ndarray) -> DiagnosisResponse:
+        """Run top-1 YOLOv8 classification, OpenCV HSV severity analysis, and VietGAP lookup."""
+        if image_bgr is None or image_bgr.size == 0:
+            raise ValueError("Input BGR image array cannot be empty.")
+
+        start_time = time.perf_counter()
+        results = self.model.predict(source=image_bgr, imgsz=224, verbose=False)
+        inference_time_ms = round((time.perf_counter() - start_time) * 1000.0, 2)
+
+        if not results or results[0].probs is None:
+            raise RuntimeError(
+                "YOLOv8 model did not return classification probabilities (`probs`). "
+                "Verify that models/tomato_best.pt is a classification model."
+            )
+
+        result = results[0]
+        top1_idx = int(result.probs.top1)
+        raw_conf = float(result.probs.top1conf)
+        confidence = round(raw_conf * 100.0 if raw_conf <= 1.0 else raw_conf, 2)
+        confidence = min(100.0, max(0.0, confidence))
+
+        names_map = result.names
+        if isinstance(names_map, dict):
+            raw_label = str(names_map.get(top1_idx, f"class_{top1_idx}"))
+        else:
+            raw_label = str(names_map[top1_idx])
+
+        disease_id = self.normalize_class_name(raw_label)
+        severity_pct, severity_level, bbox = self._analyze_severity(image_bgr, disease_id)
+
+        disease_info = self.disease_catalog.get(disease_id)
+        if disease_info is None:
+            raise KeyError(
+                f"Predicted disease class '{disease_id}' is missing from diseases_vietgap.json."
+            )
+
+        protocol = VietGAPProtocol(
+            primary_medicine=disease_info["primary_medicine"],
+            dosage_20l=disease_info["dosage_20l"],
+            rotation_medicine=disease_info["rotation_medicine"],
+            phi_days=int(disease_info["phi_days"]),
+            prevention_vi=disease_info["prevention_vi"],
+        )
+
+        return DiagnosisResponse(
+            disease_id=disease_id,
+            name_vi=disease_info["name_vi"],
+            name_en=disease_info["name_en"],
+            confidence=confidence,
+            severity_pct=severity_pct,
+            severity_level=severity_level,
+            bbox=bbox,
+            inference_time_ms=inference_time_ms,
+            vietgap_protocol=protocol,
+        )
+
+    def _analyze_severity(
+        self,
+        image_bgr: np.ndarray,
+        disease_id: str,
+    ) -> tuple[float, SeverityLevel, list[float]]:
+        """Compute lesion severity percentage, Vietnamese tier, and normalized bbox."""
+        if disease_id == _HEALTHY_CLASS_ID:
+            return 0.0, "Khỏe mạnh", list(_HEALTHY_BBOX)
+
+        hsv = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2HSV)
+        leaf_mask = self._segment_leaf_mask(hsv)
+        total_leaf_pixels = int(np.count_nonzero(leaf_mask))
+
+        if total_leaf_pixels == 0:
+            height, width = image_bgr.shape[:2]
+            leaf_mask = np.full((height, width), 255, dtype=np.uint8)
+            total_leaf_pixels = height * width
+
+        lesion_mask = self._detect_lesion_mask(hsv, leaf_mask)
+        infected_pixels = int(np.count_nonzero(lesion_mask))
+
+        raw_pct = (infected_pixels / max(total_leaf_pixels, 1)) * 100.0
+        severity_pct = round(min(100.0, max(1.0, raw_pct)), 2)
+        severity_level = self._classify_severity(severity_pct)
+        bbox = self._compute_normalized_bbox(
+            lesion_mask=lesion_mask,
+            leaf_mask=leaf_mask,
+            image_shape=image_bgr.shape[:2],
+        )
+        return severity_pct, severity_level, bbox
+
+    @staticmethod
+    def _segment_leaf_mask(hsv: np.ndarray) -> np.ndarray:
+        """Isolate the leaf silhouette from plain white, gray, and black backgrounds."""
+        white_gray_bg = cv2.inRange(hsv, np.array([0, 0, 175]), np.array([179, 28, 255]))
+        neutral_gray_bg = cv2.inRange(hsv, np.array([0, 0, 40]), np.array([179, 20, 175]))
+        black_bg = cv2.inRange(hsv, np.array([0, 0, 0]), np.array([179, 255, 24]))
+
+        background_mask = cv2.bitwise_or(white_gray_bg, neutral_gray_bg)
+        background_mask = cv2.bitwise_or(background_mask, black_bg)
+        foreground_mask = cv2.bitwise_not(background_mask)
+
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+        cleaned = cv2.morphologyEx(foreground_mask, cv2.MORPH_OPEN, kernel)
+        cleaned = cv2.morphologyEx(cleaned, cv2.MORPH_CLOSE, kernel)
+
+        contours, _ = cv2.findContours(cleaned, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        if not contours:
+            return cleaned
+
+        img_area = hsv.shape[0] * hsv.shape[1]
+        min_contour_area = max(32.0, img_area * 0.005)
+        significant = [c for c in contours if cv2.contourArea(c) >= min_contour_area]
+        if not significant:
+            significant = [max(contours, key=cv2.contourArea)]
+
+        filled_mask = np.zeros_like(cleaned)
+        cv2.drawContours(filled_mask, significant, -1, 255, thickness=cv2.FILLED)
+        return filled_mask
+
+    @staticmethod
+    def _detect_lesion_mask(hsv: np.ndarray, leaf_mask: np.ndarray) -> np.ndarray:
+        """Detect chlorotic, necrotic, dark fungal, and mosaic stippling inside leaf."""
+        yellow_mask = cv2.inRange(hsv, np.array([18, 35, 60]), np.array([36, 255, 255]))
+        brown_necrotic_mask = cv2.inRange(hsv, np.array([0, 28, 20]), np.array([18, 255, 195]))
+        deep_necrotic_mask = cv2.inRange(hsv, np.array([0, 10, 10]), np.array([179, 255, 52]))
+        mosaic_white_mask = cv2.inRange(hsv, np.array([0, 0, 155]), np.array([179, 45, 255]))
+
+        combined = cv2.bitwise_or(yellow_mask, brown_necrotic_mask)
+        combined = cv2.bitwise_or(combined, deep_necrotic_mask)
+        combined = cv2.bitwise_or(combined, mosaic_white_mask)
+
+        lesions_in_leaf = cv2.bitwise_and(combined, leaf_mask)
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+        return cv2.morphologyEx(lesions_in_leaf, cv2.MORPH_OPEN, kernel)
+
+    @staticmethod
+    def _classify_severity(severity_pct: float) -> SeverityLevel:
+        """Map infected leaf percentage to Vietnamese VietGAP severity tier."""
+        if severity_pct <= 0.0:
+            return "Khỏe mạnh"
+        if severity_pct < 20.0:
+            return "Nhẹ"
+        if severity_pct <= 50.0:
+            return "Trung bình"
+        return "Nặng"
+
+    @staticmethod
+    def _compute_normalized_bbox(
+        lesion_mask: np.ndarray,
+        leaf_mask: np.ndarray,
+        image_shape: tuple[int, int],
+    ) -> list[float]:
+        """Compute normalized bounding box `[x_min, y_min, x_max, y_max]` in `[0.0, 1.0]`."""
+        height, width = image_shape
+        min_area = max(25.0, height * width * 0.002)
+
+        contours, _ = cv2.findContours(lesion_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        significant = [c for c in contours if cv2.contourArea(c) >= min_area]
+
+        if not significant:
+            leaf_contours, _ = cv2.findContours(
+                leaf_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
+            )
+            significant = leaf_contours
+
+        if not significant:
+            return list(_HEALTHY_BBOX)
+
+        x_mins: list[int] = []
+        y_mins: list[int] = []
+        x_maxs: list[int] = []
+        y_maxs: list[int] = []
+
+        for contour in significant:
+            x, y, w, h = cv2.boundingRect(contour)
+            x_mins.append(x)
+            y_mins.append(y)
+            x_maxs.append(x + w)
+            y_maxs.append(y + h)
+
+        return [
+            round(max(0.0, min(x_mins) / max(width, 1)), 4),
+            round(max(0.0, min(y_mins) / max(height, 1)), 4),
+            round(min(1.0, max(x_maxs) / max(width, 1)), 4),
+            round(min(1.0, max(y_maxs) / max(height, 1)), 4),
+        ]
