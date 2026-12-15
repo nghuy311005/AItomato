@@ -14,7 +14,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   diagnoseTomatoLeaf,
   SAMPLE_LEAF_PRESETS,
@@ -33,6 +33,7 @@ type ScanNavProp = CompositeNavigationProp<
 
 export const CameraScanScreen: React.FC = () => {
   const navigation = useNavigation<ScanNavProp>();
+  const insets = useSafeAreaInsets();
   const { recordScan } = useGarden();
   const [permission, requestPermission] = useCameraPermissions();
   const cameraRef = useRef<CameraView | null>(null);
@@ -123,61 +124,30 @@ export const CameraScanScreen: React.FC = () => {
   const hasCameraPermission = permission?.granted === true;
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
+    <View style={styles.container}>
       <LoadingOverlay
         visible={isAnalyzing}
         message="Đang phân tích mô bệnh học bằng AI..."
       />
 
-      {/* Top Bar */}
-      <View style={styles.topBar}>
-        <View>
-          <Text style={styles.screenTitle}>Quét AI Chẩn đoán Bệnh</Text>
-          <Text style={styles.screenSubtitle}>
-            Đưa lá cà chua vào giữa khung ngắm nơi đủ ánh sáng
-          </Text>
-        </View>
-        {hasCameraPermission ? (
-          <TouchableOpacity
-            style={styles.flashBtn}
-            onPress={() => setFlashOn((f) => !f)}
-          >
-            <Ionicons
-              name={flashOn ? 'flash' : 'flash-off'}
-              size={20}
-              color={COLORS.white}
-            />
-          </TouchableOpacity>
-        ) : null}
-      </View>
-
-      {/* Camera Viewfinder or Permission Fallback */}
-      <View style={styles.viewfinderContainer}>
-        {hasCameraPermission ? (
-          <CameraView
-            ref={cameraRef}
-            style={styles.camera}
-            facing="back"
-            flash={flashOn ? 'on' : 'off'}
-          >
-            <View style={styles.guideOverlay}>
-              <View style={styles.guideFrame}>
-                <View style={[styles.corner, styles.cornerTL]} />
-                <View style={[styles.corner, styles.cornerTR]} />
-                <View style={[styles.corner, styles.cornerBL]} />
-                <View style={[styles.corner, styles.cornerBR]} />
-                <Ionicons
-                  name="leaf-outline"
-                  size={44}
-                  color="rgba(255,255,255,0.45)"
-                />
-                <Text style={styles.guideText}>
-                  Căn chỉnh vết bệnh vào giữa khung
-                </Text>
-              </View>
-            </View>
-          </CameraView>
-        ) : (
+      {/* Camera Layer or Permission Fallback */}
+      {hasCameraPermission ? (
+        <CameraView
+          ref={cameraRef}
+          style={StyleSheet.absoluteFill}
+          facing="back"
+          flash={flashOn ? 'on' : 'off'}
+        />
+      ) : (
+        <View
+          style={[
+            styles.permissionFallbackContainer,
+            {
+              paddingTop: insets.top + 84,
+              paddingBottom: Math.max(insets.bottom, 14) + 165,
+            },
+          ]}
+        >
           <View style={styles.permissionFallback}>
             <View style={styles.fallbackIcon}>
               <Ionicons name="camera-outline" size={44} color={COLORS.primary} />
@@ -199,11 +169,58 @@ export const CameraScanScreen: React.FC = () => {
               <Text style={styles.permissionBtnText}>Cho phép dùng Camera</Text>
             </TouchableOpacity>
           </View>
-        )}
+        </View>
+      )}
+
+      {/* Leaf Framing Guide Overlay (Sibling View) */}
+      {hasCameraPermission ? (
+        <View style={styles.guideOverlay} pointerEvents="none">
+          <View style={styles.guideFrame}>
+            <View style={[styles.corner, styles.cornerTL]} />
+            <View style={[styles.corner, styles.cornerTR]} />
+            <View style={[styles.corner, styles.cornerBL]} />
+            <View style={[styles.corner, styles.cornerBR]} />
+            <Ionicons
+              name="leaf-outline"
+              size={44}
+              color="rgba(255,255,255,0.55)"
+            />
+            <Text style={styles.guideText}>
+              Căn chỉnh vết bệnh vào giữa khung
+            </Text>
+          </View>
+        </View>
+      ) : null}
+
+      {/* Top Header Overlay (Sibling View) */}
+      <View style={[styles.topBarOverlay, { paddingTop: insets.top + 10 }]}>
+        <View style={styles.topBarTextWrap}>
+          <Text style={styles.screenTitle}>Quét AI Chẩn đoán Bệnh</Text>
+          <Text style={styles.screenSubtitle}>
+            Đưa lá cà chua vào giữa khung ngắm nơi đủ ánh sáng
+          </Text>
+        </View>
+        {hasCameraPermission ? (
+          <TouchableOpacity
+            style={styles.flashBtn}
+            onPress={() => setFlashOn((f) => !f)}
+          >
+            <Ionicons
+              name={flashOn ? 'flash' : 'flash-off'}
+              size={20}
+              color={COLORS.white}
+            />
+          </TouchableOpacity>
+        ) : null}
       </View>
 
-      {/* Bottom Controls */}
-      <View style={styles.controlsArea}>
+      {/* Bottom Controls Overlay (Sibling View) */}
+      <View
+        style={[
+          styles.controlsOverlay,
+          { paddingBottom: Math.max(insets.bottom, 12) + 6 },
+        ]}
+      >
         <View style={styles.secondaryActionsRow}>
           <TouchableOpacity
             style={styles.secondaryBtn}
@@ -295,21 +312,30 @@ export const CameraScanScreen: React.FC = () => {
           </View>
         </View>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
-  safeArea: {
+  container: {
     flex: 1,
     backgroundColor: '#0E1F10',
   },
-  topBar: {
+  topBarOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingBottom: 12,
+    backgroundColor: 'rgba(14, 31, 16, 0.72)',
+  },
+  topBarTextWrap: {
+    flex: 1,
+    paddingRight: 10,
   },
   screenTitle: {
     fontSize: 18,
@@ -325,28 +351,23 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.16)',
+    backgroundColor: 'rgba(255,255,255,0.2)',
     justifyContent: 'center',
     alignItems: 'center',
-  },
-  viewfinderContainer: {
-    flex: 1,
-    marginHorizontal: 14,
-    borderRadius: 18,
-    overflow: 'hidden',
-    backgroundColor: '#192F1C',
-  },
-  camera: {
-    flex: 1,
   },
   guideOverlay: {
-    flex: 1,
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: 'rgba(0,0,0,0.15)',
+    paddingBottom: 90,
+    backgroundColor: 'rgba(0,0,0,0.12)',
   },
   guideFrame: {
-    width: '76%',
+    width: '74%',
     aspectRatio: 1,
     justifyContent: 'center',
     alignItems: 'center',
@@ -390,13 +411,18 @@ const styles = StyleSheet.create({
     color: COLORS.white,
     fontSize: 13,
     fontWeight: '600',
-    backgroundColor: 'rgba(0,0,0,0.45)',
+    backgroundColor: 'rgba(0,0,0,0.5)',
     paddingHorizontal: 12,
     paddingVertical: 5,
     borderRadius: 999,
   },
+  permissionFallbackContainer: {
+    flex: 1,
+    paddingHorizontal: 14,
+  },
   permissionFallback: {
     flex: 1,
+    borderRadius: 18,
     backgroundColor: COLORS.card,
     justifyContent: 'center',
     alignItems: 'center',
@@ -439,11 +465,15 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
   },
-  controlsArea: {
+  controlsOverlay: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
     paddingHorizontal: 14,
     paddingTop: 14,
-    paddingBottom: 14,
     gap: 14,
+    backgroundColor: 'rgba(14, 31, 16, 0.78)',
   },
   secondaryActionsRow: {
     flexDirection: 'row',

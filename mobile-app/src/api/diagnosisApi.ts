@@ -1,3 +1,4 @@
+import { Image, Platform } from 'react-native';
 import {
   API_BASE_URL,
   API_TIMEOUT_MS,
@@ -25,6 +26,7 @@ export interface SampleLeafPreset {
   title: string;
   subtitle: string;
   sampleUri: string;
+  sampleAsset?: number;
   confidence: number;
   severity: SeverityLevel;
   affectedAreaPercent: number;
@@ -144,14 +146,85 @@ const mapNormalizedBboxToPercent = (
 };
 
 const inferMimeTypeFromUri = (uri: string): string => {
-  const lower = uri.toLowerCase();
-  if (lower.endsWith('.png')) {
+  const cleanUri = uri.split('?')[0]?.toLowerCase() ?? '';
+  if (cleanUri.endsWith('.png') || uri.startsWith('data:image/png')) {
     return 'image/png';
   }
-  if (lower.endsWith('.webp')) {
+  if (cleanUri.endsWith('.webp') || uri.startsWith('data:image/webp')) {
     return 'image/webp';
   }
   return 'image/jpeg';
+};
+
+const normalizeUploadUri = (uri: string): string => {
+  if (!uri) {
+    return uri;
+  }
+  if (
+    uri.startsWith('file://') ||
+    uri.startsWith('content://') ||
+    uri.startsWith('ph://') ||
+    uri.startsWith('assets-library://') ||
+    uri.startsWith('http://') ||
+    uri.startsWith('https://') ||
+    uri.startsWith('data:') ||
+    uri.startsWith('blob:') ||
+    uri.startsWith('sample://')
+  ) {
+    return uri;
+  }
+  return `file://${uri.startsWith('/') ? '' : '/'}${uri}`;
+};
+
+const resolveSourceUri = (
+  imageUri: string,
+  sampleAsset?: number
+): string => {
+  if (
+    sampleAsset !== undefined &&
+    typeof Image.resolveAssetSource === 'function'
+  ) {
+    const resolved = Image.resolveAssetSource(sampleAsset);
+    if (resolved?.uri) {
+      return resolved.uri;
+    }
+  }
+  return imageUri;
+};
+
+const buildImageFormData = async (
+  uploadUri: string
+): Promise<FormData> => {
+  const normalizedUri = normalizeUploadUri(uploadUri);
+  const mimeType = inferMimeTypeFromUri(normalizedUri);
+  const ext =
+    mimeType === 'image/png'
+      ? 'png'
+      : mimeType === 'image/webp'
+      ? 'webp'
+      : 'jpg';
+  const fileName = `leaf_scan.${ext}`;
+  const formData = new FormData();
+
+  if (Platform.OS === 'web') {
+    const webBlobResponse = await fetch(normalizedUri);
+    const blob = await webBlobResponse.blob();
+    const webPart =
+      typeof File !== 'undefined'
+        ? new File([blob], fileName, { type: mimeType })
+        : blob;
+    formData.append('file', webPart);
+    return formData;
+  }
+
+  // React Native native FormData requires a plain { uri, name, type } descriptor.
+  formData.append('file', {
+    uri: normalizedUri,
+    name: fileName,
+    type: mimeType,
+  } as any);
+
+  return formData;
 };
 
 export interface DiagnoseLeafOptions {
@@ -163,28 +236,23 @@ export const diagnoseTomatoLeaf = async ({
   imageUri,
   preset,
 }: DiagnoseLeafOptions): Promise<DiagnosisResult> => {
-  const compressed = await compressLeafImage(imageUri);
+  const sourceUri = resolveSourceUri(imageUri, preset?.sampleAsset);
+  const compressed = await compressLeafImage(sourceUri);
+  const normalizedUri = normalizeUploadUri(compressed.uri);
+  const isVirtualSample = !normalizedUri || normalizedUri.startsWith('sample://');
 
-  if (
-    USE_REAL_BACKEND &&
-    !preset &&
-    !compressed.uri.startsWith('sample://')
-  ) {
+  if (USE_REAL_BACKEND && !isVirtualSample) {
     try {
-      const formData = new FormData();
-      const mimeType = inferMimeTypeFromUri(compressed.uri);
-      const ext = mimeType === 'image/png' ? 'png' : mimeType === 'image/webp' ? 'webp' : 'jpg';
+      const formData = await buildImageFormData(normalizedUri);
 
-      formData.append('file', {
-        uri: compressed.uri,
-        name: `tomato_leaf.${ext}`,
-        type: mimeType,
-      } as unknown as Blob);
-
+      // Omit Content-Type header so React Native attaches multipart/form-data with boundary automatically.
       const response = await fetchWithTimeout(
         `${API_BASE_URL}/diagnose`,
         {
           method: 'POST',
+          headers: {
+            Accept: 'application/json',
+          },
           body: formData,
         },
         API_TIMEOUT_MS
@@ -211,8 +279,8 @@ export const diagnoseTomatoLeaf = async ({
           data.bbox,
           `${data.name_vi} (${confidence}%)`
         ),
-        imageUri: compressed.uri,
-        isSampleImage: false,
+        imageUri: normalizedUri,
+        isSampleImage: Boolean(preset),
         timestamp: new Date().toISOString(),
         inferenceTimeMs: data.inference_time_ms,
         vietgapProtocol: data.vietgap_protocol,
@@ -238,16 +306,16 @@ export const diagnoseTomatoLeaf = async ({
       severity: preset.severity,
       affectedAreaPercent: preset.affectedAreaPercent,
       boundingBox: preset.boundingBox,
-      imageUri: compressed.uri,
+      imageUri: normalizedUri,
       isSampleImage: true,
       timestamp: new Date().toISOString(),
     };
   }
 
-  const matchedDisease = pickDiseaseFromUriHash(compressed.uri);
+  const matchedDisease = pickDiseaseFromUriHash(normalizedUri);
   const isHealthy = matchedDisease.id === 'Tomato_healthy';
 
-  const seed = compressed.uri.length + new Date().getSeconds();
+  const seed = normalizedUri.length + new Date().getSeconds();
   const confidence = Number((95.2 + ((seed * 7) % 37) * 0.1).toFixed(1));
   const clampedConfidence = Math.min(98.8, Math.max(95.2, confidence));
 
@@ -271,8 +339,8 @@ export const diagnoseTomatoLeaf = async ({
       height: 46,
       label: `${matchedDisease.name_vi} (${clampedConfidence}%)`,
     },
-    imageUri: compressed.uri,
-    isSampleImage: compressed.uri.startsWith('sample://'),
+    imageUri: normalizedUri,
+    isSampleImage: normalizedUri.startsWith('sample://'),
     timestamp: new Date().toISOString(),
   };
 };
