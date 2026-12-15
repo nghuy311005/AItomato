@@ -34,6 +34,17 @@ def _create_synthetic_leaf_jpeg() -> bytes:
     return buffer.getvalue()
 
 
+def _create_non_leaf_jpeg() -> bytes:
+    """Create a solid blue/gray non-leaf image (e.g., desk/wall/sky) for guardrail testing."""
+    img = np.full((256, 256, 3), [70, 110, 185], dtype=np.uint8)
+    img[64:192, 64:192] = [130, 135, 145]
+
+    pil_image = Image.fromarray(img, mode="RGB")
+    buffer = io.BytesIO()
+    pil_image.save(buffer, format="JPEG", quality=92)
+    return buffer.getvalue()
+
+
 def run_integration_suite() -> None:
     """Execute end-to-end API contract and YOLOv8 inference tests."""
     with TestClient(app) as client:
@@ -78,7 +89,24 @@ def run_integration_suite() -> None:
             f"severity={diag_data['severity_pct']}% {diag_data['severity_level']})"
         )
 
-        # 3. POST /api/v1/diagnose (invalid non-image file)
+        # 3. POST /api/v1/diagnose (non-leaf blue/gray image -> 422 NOT_A_TOMATO_LEAF)
+        non_leaf_bytes = _create_non_leaf_jpeg()
+        t0 = time.perf_counter()
+        non_leaf_resp = client.post(
+            "/api/v1/diagnose",
+            files={"file": ("wall_desk.jpg", non_leaf_bytes, "image/jpeg")},
+        )
+        non_leaf_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        assert non_leaf_resp.status_code == 422, non_leaf_resp.text
+        non_leaf_data = non_leaf_resp.json()
+        assert non_leaf_data["error_code"] == "NOT_A_TOMATO_LEAF"
+        assert isinstance(non_leaf_data["detail"], str) and len(non_leaf_data["detail"]) > 0
+        print(
+            f"[PASS] POST /api/v1/diagnose non-leaf guardrail ({non_leaf_ms} ms) -> "
+            f"HTTP 422 ({non_leaf_data['error_code']})"
+        )
+
+        # 4. POST /api/v1/diagnose (invalid non-image file)
         t0 = time.perf_counter()
         bad_resp = client.post(
             "/api/v1/diagnose",

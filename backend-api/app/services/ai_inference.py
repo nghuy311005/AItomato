@@ -52,6 +52,12 @@ _CLASS_ALIAS_MAP: dict[str, str] = {
 
 _HEALTHY_CLASS_ID = "Tomato_healthy"
 _HEALTHY_BBOX: list[float] = [0.05, 0.05, 0.95, 0.95]
+_MIN_FOLIAGE_RATIO = 0.12
+_MIN_CONFIDENCE_PCT = 75.0
+
+
+class InvalidLeafImageError(ValueError):
+    """Raised when an uploaded image fails tomato leaf foliage or confidence checks."""
 
 
 def load_vietgap_catalog(data_path: Optional[Path] = None) -> dict[str, dict[str, Any]]:
@@ -116,10 +122,34 @@ class TomatoInferenceService:
 
         return cleaned
 
+    @staticmethod
+    def _compute_foliage_ratio(image_bgr: np.ndarray) -> float:
+        """Compute fraction of pixels matching natural tomato foliage/lesion HSV tones."""
+        hsv = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2HSV)
+
+        # Healthy green foliage (H: 25-95), yellowing/chlorotic (H: 15-30),
+        # and necrotic leaf brown (H: 5-25) with moderate saturation to exclude gray/white walls.
+        healthy_green = cv2.inRange(hsv, np.array([25, 30, 25]), np.array([95, 255, 255]))
+        yellow_chlorotic = cv2.inRange(hsv, np.array([15, 35, 40]), np.array([30, 255, 255]))
+        necrotic_brown = cv2.inRange(hsv, np.array([5, 30, 20]), np.array([25, 255, 200]))
+
+        foliage_mask = cv2.bitwise_or(healthy_green, yellow_chlorotic)
+        foliage_mask = cv2.bitwise_or(foliage_mask, necrotic_brown)
+
+        total_pixels = max(image_bgr.shape[0] * image_bgr.shape[1], 1)
+        return float(np.count_nonzero(foliage_mask)) / float(total_pixels)
+
     def predict(self, image_bgr: np.ndarray) -> DiagnosisResponse:
-        """Run top-1 YOLOv8 classification, OpenCV HSV severity analysis, and VietGAP lookup."""
+        """Run foliage guardrail, top-1 YOLOv8 classification, OpenCV HSV severity, and VietGAP lookup."""
         if image_bgr is None or image_bgr.size == 0:
             raise ValueError("Input BGR image array cannot be empty.")
+
+        # Step A: OpenCV plant/leaf color ratio check
+        foliage_ratio = self._compute_foliage_ratio(image_bgr)
+        if foliage_ratio < _MIN_FOLIAGE_RATIO:
+            raise InvalidLeafImageError(
+                "Không phát hiện lá cà chua trong ảnh. Vui lòng đưa camera lại gần và chụp rõ một chiếc lá cà chua."
+            )
 
         start_time = time.perf_counter()
         results = self.model.predict(source=image_bgr, imgsz=224, verbose=False)
@@ -136,6 +166,12 @@ class TomatoInferenceService:
         raw_conf = float(result.probs.top1conf)
         confidence = round(raw_conf * 100.0 if raw_conf <= 1.0 else raw_conf, 2)
         confidence = min(100.0, max(0.0, confidence))
+
+        # Step B: Confidence threshold gate to reject out-of-distribution objects
+        if confidence < _MIN_CONFIDENCE_PCT:
+            raise InvalidLeafImageError(
+                "Hình ảnh không rõ ràng hoặc không phải lá cà chua. Vui lòng chụp lại cận cảnh mặt lá đủ ánh sáng."
+            )
 
         names_map = result.names
         if isinstance(names_map, dict):

@@ -227,6 +227,15 @@ const buildImageFormData = async (
   return formData;
 };
 
+export class InvalidLeafImageError extends Error {
+  readonly errorCode = 'NOT_A_TOMATO_LEAF';
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'InvalidLeafImageError';
+  }
+}
+
 export interface DiagnoseLeafOptions {
   imageUri: string;
   preset?: SampleLeafPreset;
@@ -259,6 +268,23 @@ export const diagnoseTomatoLeaf = async ({
       );
 
       if (!response.ok) {
+        if (response.status === 422) {
+          let serverMessage =
+            'Hình ảnh không rõ ràng hoặc không phải lá cà chua. Vui lòng chụp lại cận cảnh mặt lá đủ ánh sáng.';
+          try {
+            const errPayload = (await response.json()) as {
+              detail?: string;
+              error_code?: string;
+            };
+            if (errPayload?.detail) {
+              serverMessage = errPayload.detail;
+            }
+          } catch {
+            // Keep default Vietnamese guardrail message if response body is not JSON
+          }
+          throw new InvalidLeafImageError(serverMessage);
+        }
+
         const errorText = await response.text().catch(() => '');
         throw new Error(`HTTP ${response.status}: ${errorText}`);
       }
@@ -286,6 +312,9 @@ export const diagnoseTomatoLeaf = async ({
         vietgapProtocol: data.vietgap_protocol,
       };
     } catch (error) {
+      if (error instanceof InvalidLeafImageError) {
+        throw error;
+      }
       console.warn(
         '[diagnosisApi] Backend unreachable or failed, using offline VietGAP fallback:',
         error

@@ -17,6 +17,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   diagnoseTomatoLeaf,
+  InvalidLeafImageError,
   SAMPLE_LEAF_PRESETS,
   SampleLeafPreset,
 } from '../../api/diagnosisApi';
@@ -50,11 +51,15 @@ export const CameraScanScreen: React.FC = () => {
       const result = await diagnoseTomatoLeaf({ imageUri, preset });
       await recordScan(result);
       navigation.navigate('ScanResult', { result });
-    } catch {
-      Alert.alert(
-        'Lỗi phân tích',
-        'Không thể phân tích ảnh lá lúc này. Vui lòng thử lại.'
-      );
+    } catch (error) {
+      if (error instanceof InvalidLeafImageError) {
+        Alert.alert('Không nhận diện được lá cà chua', error.message);
+      } else {
+        Alert.alert(
+          'Lỗi phân tích',
+          'Không thể phân tích ảnh lá lúc này. Vui lòng thử lại.'
+        );
+      }
     } finally {
       setIsAnalyzing(false);
     }
