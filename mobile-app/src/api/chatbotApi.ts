@@ -111,7 +111,7 @@ export const askAgronomistAi = async (
           },
           body: JSON.stringify(payload),
         },
-        API_TIMEOUT_MS
+        Math.max(API_TIMEOUT_MS, 15000)
       );
 
       if (!response.ok) {

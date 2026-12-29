@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { CompositeNavigationProp, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
   ScrollView,
@@ -48,14 +48,18 @@ export const HomeScreen: React.FC = () => {
   );
   const [isRefreshingWeather, setIsRefreshingWeather] = useState(false);
 
-  const handleRefreshWeather = async () => {
+  const handleRefreshWeather = useCallback(async () => {
     setIsRefreshingWeather(true);
     const updated = await fetchWeatherAlert(
       user?.location || APP_CONFIG.defaultLocation
     );
     setWeather(updated);
     setIsRefreshingWeather(false);
-  };
+  }, [user?.location]);
+
+  useEffect(() => {
+    void handleRefreshWeather();
+  }, [handleRefreshWeather]);
 
   const handleLogout = () => {
     Alert.alert('Đăng xuất', 'Bạn có muốn thoát khỏi phiên làm việc hiện tại?', [

@@ -45,7 +45,7 @@ async def diagnose_leaf(
     except InvalidLeafImageError as exc:
         logger.info("Rejected non-tomato-leaf upload: %s", exc)
         return JSONResponse(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=422,
             content={
                 "detail": str(exc),
                 "error_code": "NOT_A_TOMATO_LEAF",

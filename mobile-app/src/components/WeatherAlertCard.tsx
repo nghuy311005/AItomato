@@ -24,8 +24,36 @@ export const WeatherAlertCard: React.FC<WeatherAlertCardProps> = ({
   onRefresh,
   onPressDisease,
 }) => {
+  const isHigh = weather.fungalRiskLevel === 'Cao';
+  const isMedium = weather.fungalRiskLevel === 'Trung bình';
+  const accentColor = isHigh
+    ? COLORS.danger
+    : isMedium
+    ? COLORS.warning
+    : COLORS.safe;
+  const tintColor = isHigh
+    ? COLORS.dangerTint
+    : isMedium
+    ? COLORS.warningTint
+    : COLORS.safeTint;
+  const cardBorderColor = isHigh
+    ? '#FCE4E4'
+    : isMedium
+    ? '#FFE0B2'
+    : '#C8E6C9';
+  const humidityLabel = isHigh
+    ? 'Độ ẩm (Cao)'
+    : isMedium
+    ? 'Độ ẩm (TB)'
+    : 'Độ ẩm (Thấp)';
+  const bannerIcon = isHigh
+    ? 'warning'
+    : isMedium
+    ? 'alert-circle'
+    : 'checkmark-circle';
+
   return (
-    <View style={styles.card}>
+    <View style={[styles.card, { borderColor: cardBorderColor }]}>
       <View style={styles.topRow}>
         <View style={styles.locationWrap}>
           <Ionicons name="location" size={16} color={COLORS.primary} />
@@ -62,12 +90,12 @@ export const WeatherAlertCard: React.FC<WeatherAlertCardProps> = ({
         <View style={styles.metricDivider} />
 
         <View style={styles.metricBox}>
-          <Ionicons name="water-outline" size={20} color={COLORS.danger} />
+          <Ionicons name="water-outline" size={20} color={accentColor} />
           <View style={styles.metricTextWrap}>
-            <Text style={[styles.metricValue, { color: COLORS.danger }]}>
+            <Text style={[styles.metricValue, { color: accentColor }]}>
               {weather.humidityPercent}%
             </Text>
-            <Text style={styles.metricLabel}>Độ ẩm (Cao)</Text>
+            <Text style={styles.metricLabel}>{humidityLabel}</Text>
           </View>
         </View>
 
@@ -82,10 +110,17 @@ export const WeatherAlertCard: React.FC<WeatherAlertCardProps> = ({
         </View>
       </View>
 
-      <View style={styles.alertBanner}>
+      <View
+        style={[
+          styles.alertBanner,
+          { backgroundColor: tintColor, borderLeftColor: accentColor },
+        ]}
+      >
         <View style={styles.alertHeader}>
-          <Ionicons name="warning" size={18} color={COLORS.danger} />
-          <Text style={styles.alertTitle}>{weather.alertTitle}</Text>
+          <Ionicons name={bannerIcon} size={18} color={accentColor} />
+          <Text style={[styles.alertTitle, { color: accentColor }]}>
+            {weather.alertTitle}
+          </Text>
         </View>
         <Text style={styles.alertDesc}>{weather.alertMessage}</Text>
         <Text style={styles.recommendationText}>
@@ -94,7 +129,7 @@ export const WeatherAlertCard: React.FC<WeatherAlertCardProps> = ({
 
         {onPressDisease ? (
           <TouchableOpacity
-            style={styles.actionButton}
+            style={[styles.actionButton, { backgroundColor: accentColor }]}
             onPress={() => onPressDisease(weather.targetDiseaseId)}
             activeOpacity={0.85}
           >
