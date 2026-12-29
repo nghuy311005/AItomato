@@ -1,4 +1,27 @@
-export const API_BASE_URL = 'http://192.168.1.4:8000/api/v1';
+import { NativeModules } from 'react-native';
+
+const DEFAULT_API_BASE_URL = 'http://192.168.1.15:8000/api/v1';
+
+const resolveApiBaseUrl = (): string => {
+  try {
+    const scriptUrl = (
+      NativeModules as { SourceCode?: { scriptURL?: string } }
+    )?.SourceCode?.scriptURL;
+
+    if (scriptUrl) {
+      const match = /^https?:\/\/([^/:]+)(?::\d+)?/i.exec(scriptUrl);
+      const host = match?.[1];
+      if (host && host !== 'localhost' && host !== '127.0.0.1') {
+        return `http://${host}:8000/api/v1`;
+      }
+    }
+  } catch {
+    // Fallback to configured default LAN URL
+  }
+  return DEFAULT_API_BASE_URL;
+};
+
+export const API_BASE_URL = resolveApiBaseUrl();
 export const USE_REAL_BACKEND = true;
 export const API_TIMEOUT_MS = 10000;
 

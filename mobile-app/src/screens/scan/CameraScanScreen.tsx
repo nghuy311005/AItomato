@@ -44,11 +44,16 @@ export const CameraScanScreen: React.FC = () => {
 
   const runDiagnosis = async (
     imageUri: string,
-    preset?: SampleLeafPreset
+    preset?: SampleLeafPreset,
+    cropCenterSquare = false
   ) => {
     setIsAnalyzing(true);
     try {
-      const result = await diagnoseTomatoLeaf({ imageUri, preset });
+      const result = await diagnoseTomatoLeaf({
+        imageUri,
+        preset,
+        cropCenterSquare,
+      });
       await recordScan(result);
       navigation.navigate('ScanResult', { result });
     } catch (error) {
@@ -72,10 +77,10 @@ export const CameraScanScreen: React.FC = () => {
     }
     try {
       const photo = await cameraRef.current.takePictureAsync({
-        quality: 0.85,
+        quality: 0.9,
       });
       if (photo?.uri) {
-        await runDiagnosis(photo.uri);
+        await runDiagnosis(photo.uri, undefined, true);
       }
     } catch {
       Alert.alert(

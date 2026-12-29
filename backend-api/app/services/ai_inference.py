@@ -128,10 +128,10 @@ class TomatoInferenceService:
         hsv = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2HSV)
 
         # Healthy green foliage (H: 25-95), yellowing/chlorotic (H: 15-30),
-        # and necrotic leaf brown (H: 5-25) with moderate saturation to exclude gray/white walls.
+        # and necrotic leaf brown (H: 0-25) with moderate saturation to exclude gray/white walls.
         healthy_green = cv2.inRange(hsv, np.array([25, 30, 25]), np.array([95, 255, 255]))
         yellow_chlorotic = cv2.inRange(hsv, np.array([15, 35, 40]), np.array([30, 255, 255]))
-        necrotic_brown = cv2.inRange(hsv, np.array([5, 30, 20]), np.array([25, 255, 200]))
+        necrotic_brown = cv2.inRange(hsv, np.array([0, 35, 20]), np.array([25, 255, 200]))
 
         foliage_mask = cv2.bitwise_or(healthy_green, yellow_chlorotic)
         foliage_mask = cv2.bitwise_or(foliage_mask, necrotic_brown)
@@ -139,8 +139,85 @@ class TomatoInferenceService:
         total_pixels = max(image_bgr.shape[0] * image_bgr.shape[1], 1)
         return float(np.count_nonzero(foliage_mask)) / float(total_pixels)
 
+    @classmethod
+    def _extract_leaf_roi(cls, image_bgr: np.ndarray) -> np.ndarray:
+        """Crop tightly around the primary foliage region to remove distracting camera background."""
+        height, width = image_bgr.shape[:2]
+        hsv = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2HSV)
+
+        # Focus on foliage-colored foreground so desks/walls/hands are excluded
+        green = cv2.inRange(hsv, np.array([25, 28, 25]), np.array([95, 255, 255]))
+        yellow = cv2.inRange(hsv, np.array([15, 32, 40]), np.array([30, 255, 255]))
+        brown = cv2.inRange(hsv, np.array([0, 32, 20]), np.array([25, 255, 200]))
+        mask = cv2.bitwise_or(green, yellow)
+        mask = cv2.bitwise_or(mask, brown)
+
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
+        mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
+        mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
+
+        contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        if not contours:
+            return image_bgr
+
+        img_area = float(height * width)
+        # Prefer significant contours close to the center of the camera frame
+        significant = [c for c in contours if cv2.contourArea(c) >= img_area * 0.03]
+        if not significant:
+            significant = [max(contours, key=cv2.contourArea)]
+
+        largest = max(significant, key=cv2.contourArea)
+        area_ratio = cv2.contourArea(largest) / max(img_area, 1.0)
+        if area_ratio < 0.08 or area_ratio > 0.90:
+            return image_bgr
+
+        x, y, w, h = cv2.boundingRect(largest)
+        pad_x = int(w * 0.12)
+        pad_y = int(h * 0.12)
+        x1 = max(0, x - pad_x)
+        y1 = max(0, y - pad_y)
+        x2 = min(width, x + w + pad_x)
+        y2 = min(height, y + h + pad_y)
+
+        # Expand shorter side toward a square crop to match PlantVillage training aspect
+        crop_w = x2 - x1
+        crop_h = y2 - y1
+        if crop_w > crop_h:
+            diff = crop_w - crop_h
+            y1 = max(0, y1 - diff // 2)
+            y2 = min(height, y1 + crop_w)
+            if y2 - y1 < crop_w:
+                y1 = max(0, y2 - crop_w)
+        elif crop_h > crop_w:
+            diff = crop_h - crop_w
+            x1 = max(0, x1 - diff // 2)
+            x2 = min(width, x1 + crop_h)
+            if x2 - x1 < crop_h:
+                x1 = max(0, x2 - crop_h)
+
+        roi = image_bgr[y1:y2, x1:x2]
+        return roi if roi.size > 0 else image_bgr
+
+    @staticmethod
+    def _center_square_crop(image_bgr: np.ndarray, ratio: float = 0.85) -> np.ndarray:
+        """Return a centered square crop matching the camera framing guide."""
+        height, width = image_bgr.shape[:2]
+        side = max(32, int(min(height, width) * ratio))
+        y1 = max(0, (height - side) // 2)
+        x1 = max(0, (width - side) // 2)
+        return image_bgr[y1 : y1 + side, x1 : x1 + side]
+
+    @staticmethod
+    def _normalize_lighting(image_bgr: np.ndarray) -> np.ndarray:
+        """Apply mild CLAHE on luminance channel to stabilize dim or harsh outdoor lighting."""
+        lab = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2LAB)
+        l_ch, a_ch, b_ch = cv2.split(lab)
+        clahe = cv2.createCLAHE(clipLimit=1.8, tileGridSize=(8, 8))
+        l_norm = clahe.apply(l_ch)
+        return cv2.cvtColor(cv2.merge((l_norm, a_ch, b_ch)), cv2.COLOR_LAB2BGR)
+
     def predict(self, image_bgr: np.ndarray) -> DiagnosisResponse:
-        """Run foliage guardrail, top-1 YOLOv8 classification, OpenCV HSV severity, and VietGAP lookup."""
+        """Run foliage guardrail, multi-view TTA YOLOv8 classification, HSV severity, and VietGAP lookup."""
         if image_bgr is None or image_bgr.size == 0:
             raise ValueError("Input BGR image array cannot be empty.")
 
@@ -151,19 +228,34 @@ class TomatoInferenceService:
                 "Không phát hiện lá cà chua trong ảnh. Vui lòng đưa camera lại gần và chụp rõ một chiếc lá cà chua."
             )
 
+        leaf_roi = self._extract_leaf_roi(image_bgr)
+        center_crop = self._center_square_crop(image_bgr, ratio=0.85)
+        tta_views = [
+            leaf_roi,
+            cv2.flip(leaf_roi, 1),
+            self._normalize_lighting(leaf_roi),
+            center_crop,
+        ]
+
         start_time = time.perf_counter()
-        results = self.model.predict(source=image_bgr, imgsz=224, verbose=False)
+        results = self.model.predict(source=tta_views, imgsz=224, verbose=False)
         inference_time_ms = round((time.perf_counter() - start_time) * 1000.0, 2)
 
-        if not results or results[0].probs is None:
+        if not results or any(r.probs is None for r in results):
             raise RuntimeError(
                 "YOLOv8 model did not return classification probabilities (`probs`). "
                 "Verify that models/tomato_best.pt is a classification model."
             )
 
-        result = results[0]
-        top1_idx = int(result.probs.top1)
-        raw_conf = float(result.probs.top1conf)
+        # Average softmax probabilities across TTA crops (weight primary leaf ROI higher)
+        weights = np.array([0.40, 0.25, 0.20, 0.15], dtype=np.float32)
+        prob_vectors = np.stack(
+            [r.probs.data.detach().cpu().numpy().astype(np.float32) for r in results],
+            axis=0,
+        )
+        avg_probs = np.average(prob_vectors, axis=0, weights=weights[: len(prob_vectors)])
+        top1_idx = int(np.argmax(avg_probs))
+        raw_conf = float(avg_probs[top1_idx])
         confidence = round(raw_conf * 100.0 if raw_conf <= 1.0 else raw_conf, 2)
         confidence = min(100.0, max(0.0, confidence))
 
@@ -173,7 +265,7 @@ class TomatoInferenceService:
                 "Hình ảnh không rõ ràng hoặc không phải lá cà chua. Vui lòng chụp lại cận cảnh mặt lá đủ ánh sáng."
             )
 
-        names_map = result.names
+        names_map = results[0].names
         if isinstance(names_map, dict):
             raw_label = str(names_map.get(top1_idx, f"class_{top1_idx}"))
         else:

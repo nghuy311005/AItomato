@@ -20,7 +20,11 @@ ALLOWED_IMAGE_MIME_TYPES: FrozenSet[str] = frozenset(
 
 
 def decode_image_bytes(image_bytes: bytes) -> np.ndarray:
-    """Decode raw image bytes into a 3-channel uint8 OpenCV BGR NumPy array.
+    """Decode raw image bytes into an upright 3-channel uint8 OpenCV BGR NumPy array.
+
+    Decodes via Pillow + `ImageOps.exif_transpose` first so mobile camera photos
+    with EXIF orientation tags are rotated upright before inference, falling back
+    to `cv2.imdecode` if needed.
 
     Raises:
         ValueError: If the payload is empty or cannot be decoded into a valid image.
@@ -28,23 +32,21 @@ def decode_image_bytes(image_bytes: bytes) -> np.ndarray:
     if not image_bytes:
         raise ValueError("Uploaded image payload is empty.")
 
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as pil_img:
+            normalized = ImageOps.exif_transpose(pil_img).convert("RGB")
+            rgb_array = np.array(normalized, dtype=np.uint8)
+        if rgb_array.size > 0:
+            return cv2.cvtColor(rgb_array, cv2.COLOR_RGB2BGR)
+    except (UnidentifiedImageError, OSError, ValueError):
+        pass
+
     buffer = np.frombuffer(image_bytes, dtype=np.uint8)
     decoded = cv2.imdecode(buffer, cv2.IMREAD_COLOR)
     if decoded is not None and decoded.size > 0:
         return _ensure_bgr(decoded)
 
-    # Fallback to Pillow for edge-case WebP/JPEG encodings.
-    try:
-        with Image.open(io.BytesIO(image_bytes)) as pil_img:
-            normalized = ImageOps.exif_transpose(pil_img).convert("RGB")
-            rgb_array = np.array(normalized, dtype=np.uint8)
-    except (UnidentifiedImageError, OSError, ValueError) as exc:
-        raise ValueError("Unable to decode uploaded image bytes.") from exc
-
-    if rgb_array.size == 0:
-        raise ValueError("Decoded image has zero pixels.")
-
-    return cv2.cvtColor(rgb_array, cv2.COLOR_RGB2BGR)
+    raise ValueError("Unable to decode uploaded image bytes.")
 
 
 def _ensure_bgr(image: np.ndarray) -> np.ndarray:

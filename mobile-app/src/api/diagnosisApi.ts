@@ -2,6 +2,7 @@ import { Image } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 import {
   API_BASE_URL,
+  API_TIMEOUT_MS,
   USE_REAL_BACKEND,
 } from '../config/constants';
 import {
@@ -209,14 +210,42 @@ export class InvalidLeafImageError extends Error {
 export interface DiagnoseLeafOptions {
   imageUri: string;
   preset?: SampleLeafPreset;
+  cropCenterSquare?: boolean;
 }
+
+const uploadWithTimeout = async (
+  url: string,
+  fileUri: string,
+  mimeType: string,
+  timeoutMs: number
+): Promise<FileSystem.FileSystemUploadResult> => {
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    setTimeout(
+      () => reject(new Error(`Upload timed out after ${timeoutMs}ms`)),
+      timeoutMs
+    );
+  });
+
+  const uploadPromise = FileSystem.uploadAsync(url, fileUri, {
+    httpMethod: 'POST',
+    uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+    fieldName: 'file',
+    mimeType,
+    headers: {
+      Accept: 'application/json',
+    },
+  });
+
+  return Promise.race([uploadPromise, timeoutPromise]);
+};
 
 export const diagnoseTomatoLeaf = async ({
   imageUri,
   preset,
+  cropCenterSquare = false,
 }: DiagnoseLeafOptions): Promise<DiagnosisResult> => {
   const sourceUri = resolveSourceUri(imageUri, preset?.sampleAsset);
-  const compressed = await compressLeafImage(sourceUri);
+  const compressed = await compressLeafImage(sourceUri, { cropCenterSquare });
   const normalizedUri = normalizeUploadUri(compressed.uri);
   const isVirtualSample = !normalizedUri || normalizedUri.startsWith('sample://');
 
@@ -232,18 +261,11 @@ export const diagnoseTomatoLeaf = async ({
 
       console.log(`[diagnosisApi] FileSystem.uploadAsync -> ${API_BASE_URL}/diagnose`);
 
-      const uploadResult = await FileSystem.uploadAsync(
+      const uploadResult = await uploadWithTimeout(
         `${API_BASE_URL}/diagnose`,
         uploadUri,
-        {
-          httpMethod: 'POST',
-          uploadType: FileSystem.FileSystemUploadType.MULTIPART,
-          fieldName: 'file',
-          mimeType: inferMimeTypeFromUri(uploadUri),
-          headers: {
-            Accept: 'application/json',
-          },
-        }
+        inferMimeTypeFromUri(uploadUri),
+        API_TIMEOUT_MS
       );
 
       if (uploadResult.status === 422) {
@@ -340,6 +362,8 @@ export const diagnoseTomatoLeaf = async ({
     : Number((10.5 + ((seed * 13) % 28)).toFixed(1));
   const severity = inferSeverityFromDisease(matchedDisease, affectedAreaPercent);
 
+  const isOfflineRealPhoto = !normalizedUri.startsWith('sample://');
+
   return {
     id: `diag-${Date.now()}`,
     diseaseId: matchedDisease.id,
@@ -353,10 +377,15 @@ export const diagnoseTomatoLeaf = async ({
       y: 20 + (seed % 10),
       width: 54,
       height: 46,
-      label: `${matchedDisease.name_vi} (${clampedConfidence}%)`,
+      label: isOfflineRealPhoto
+        ? `${matchedDisease.name_vi} (Ngoại tuyến)`
+        : `${matchedDisease.name_vi} (${clampedConfidence}%)`,
     },
     imageUri: normalizedUri,
     isSampleImage: normalizedUri.startsWith('sample://'),
     timestamp: new Date().toISOString(),
+    notes: isOfflineRealPhoto
+      ? 'Chế độ ngoại tuyến: Không kết nối được máy chủ AI, kết quả chỉ mang tính tham khảo.'
+      : undefined,
   };
 };

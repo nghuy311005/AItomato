@@ -112,6 +112,13 @@ export const ScanResultScreen: React.FC<Props> = ({ route, navigation }) => {
           </View>
         </View>
 
+        {result.notes ? (
+          <View style={styles.offlineNoticeBanner}>
+            <Ionicons name="cloud-offline-outline" size={18} color={COLORS.warning} />
+            <Text style={styles.offlineNoticeText}>{result.notes}</Text>
+          </View>
+        ) : null}
+
         {savedPlotName ? (
           <TouchableOpacity
             style={styles.savedBanner}
@@ -359,6 +366,21 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 9,
     gap: 8,
+  },
+  offlineNoticeBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.warningTint,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    gap: 8,
+  },
+  offlineNoticeText: {
+    flex: 1,
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: COLORS.warning,
   },
   savedBannerText: {
     flex: 1,
