@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import tempfile
 import time
 from pathlib import Path
 from typing import Any, Optional
@@ -217,25 +219,40 @@ class TomatoInferenceService:
         return cv2.cvtColor(cv2.merge((l_norm, a_ch, b_ch)), cv2.COLOR_LAB2BGR)
 
     def predict(self, image_bgr: np.ndarray) -> DiagnosisResponse:
-        """Run foliage guardrail, multi-view TTA YOLOv8 classification, HSV severity, and VietGAP lookup."""
+        """Run foliage guardrail, YOLOv8 classification (raw + flip + leaf ROI), HSV severity, and VietGAP lookup."""
         if image_bgr is None or image_bgr.size == 0:
             raise ValueError("Input BGR image array cannot be empty.")
+
+        height, width = image_bgr.shape[:2]
+
+        # Save latest upload to temp directory for quick accuracy debugging (never in repo).
+        try:
+            debug_path = Path(tempfile.gettempdir()) / "tomatocare_last_upload.jpg"
+            cv2.imwrite(str(debug_path), image_bgr)
+        except OSError:
+            pass
 
         # Step A: OpenCV plant/leaf color ratio check
         foliage_ratio = self._compute_foliage_ratio(image_bgr)
         if foliage_ratio < _MIN_FOLIAGE_RATIO:
+            logger.info(
+                "Rejected low foliage image (%dx%d, foliage_ratio=%.2f%%)",
+                width,
+                height,
+                foliage_ratio * 100.0,
+            )
             raise InvalidLeafImageError(
                 "Không phát hiện lá cà chua trong ảnh. Vui lòng đưa camera lại gần và chụp rõ một chiếc lá cà chua."
             )
 
+        # Build clean TTA views WITHOUT CLAHE (CLAHE amplifies screen moiré/noise into fake Septoria dots).
         leaf_roi = self._extract_leaf_roi(image_bgr)
-        center_crop = self._center_square_crop(image_bgr, ratio=0.85)
-        tta_views = [
-            leaf_roi,
-            cv2.flip(leaf_roi, 1),
-            self._normalize_lighting(leaf_roi),
-            center_crop,
-        ]
+        roi_is_distinct = leaf_roi.shape[:2] != image_bgr.shape[:2]
+        tta_views = [image_bgr, cv2.flip(image_bgr, 1)]
+        weights_list = [0.55, 0.45]
+        if roi_is_distinct:
+            tta_views = [image_bgr, cv2.flip(image_bgr, 1), leaf_roi]
+            weights_list = [0.45, 0.25, 0.30]
 
         start_time = time.perf_counter()
         results = self.model.predict(source=tta_views, imgsz=224, verbose=False)
@@ -247,14 +264,38 @@ class TomatoInferenceService:
                 "Verify that models/tomato_best.pt is a classification model."
             )
 
-        # Average softmax probabilities across TTA crops (weight primary leaf ROI higher)
-        weights = np.array([0.40, 0.25, 0.20, 0.15], dtype=np.float32)
+        # Weighted average of softmax probabilities across clean views
+        weights = np.array(weights_list, dtype=np.float32)
         prob_vectors = np.stack(
             [r.probs.data.detach().cpu().numpy().astype(np.float32) for r in results],
             axis=0,
         )
         avg_probs = np.average(prob_vectors, axis=0, weights=weights[: len(prob_vectors)])
-        top1_idx = int(np.argmax(avg_probs))
+        names_map = results[0].names
+
+        def _label_for(idx: int) -> str:
+            if isinstance(names_map, dict):
+                return str(names_map.get(idx, f"class_{idx}"))
+            return str(names_map[idx])
+
+        top3_indices = np.argsort(avg_probs)[::-1][:3]
+        top3_summary = [
+            f"{self.normalize_class_name(_label_for(int(i)))}:{avg_probs[int(i)] * 100.0:.1f}%"
+            for i in top3_indices
+        ]
+        raw_top1_idx = int(np.argmax(prob_vectors[0]))
+        logger.info(
+            "Diagnose %dx%d foliage=%.1f%% roi_crop=%s raw_top1=%s(%.1f%%) avg_top3=[%s]",
+            width,
+            height,
+            foliage_ratio * 100.0,
+            roi_is_distinct,
+            self.normalize_class_name(_label_for(raw_top1_idx)),
+            prob_vectors[0][raw_top1_idx] * 100.0,
+            ", ".join(top3_summary),
+        )
+
+        top1_idx = int(top3_indices[0])
         raw_conf = float(avg_probs[top1_idx])
         confidence = round(raw_conf * 100.0 if raw_conf <= 1.0 else raw_conf, 2)
         confidence = min(100.0, max(0.0, confidence))
@@ -265,11 +306,7 @@ class TomatoInferenceService:
                 "Hình ảnh không rõ ràng hoặc không phải lá cà chua. Vui lòng chụp lại cận cảnh mặt lá đủ ánh sáng."
             )
 
-        names_map = results[0].names
-        if isinstance(names_map, dict):
-            raw_label = str(names_map.get(top1_idx, f"class_{top1_idx}"))
-        else:
-            raw_label = str(names_map[top1_idx])
+        raw_label = _label_for(top1_idx)
 
         disease_id = self.normalize_class_name(raw_label)
         severity_pct, severity_level, bbox = self._analyze_severity(image_bgr, disease_id)

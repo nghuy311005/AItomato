@@ -36,14 +36,15 @@ export const compressLeafImage = async (
     if (
       options.cropCenterSquare &&
       width >= 64 &&
-      height >= 64
+      height >= 64 &&
+      Math.abs(width - height) > Math.min(width, height) * 0.08
     ) {
-      const side = Math.round(Math.min(width, height) * 0.78);
+      // Take full shorter dimension as a square crop so we never cut off edges of the framed leaf.
+      const side = Math.min(width, height);
       const originX = Math.max(0, Math.round((width - side) / 2));
-      // Slightly upward bias to match CameraScanScreen's guideOverlay above bottom controls
       const originY = Math.max(
         0,
-        Math.min(height - side, Math.round((height - side) * 0.42))
+        Math.min(height - side, Math.round((height - side) * 0.45))
       );
 
       actions.push({
