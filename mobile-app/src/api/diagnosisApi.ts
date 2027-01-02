@@ -193,11 +193,6 @@ const resolveSourceUri = (
   return imageUri;
 };
 
-const sleep = (ms: number): Promise<void> =>
-  new Promise<void>((resolve) => {
-    setTimeout(() => resolve(), ms);
-  });
-
 export class InvalidLeafImageError extends Error {
   readonly errorCode = 'NOT_A_TOMATO_LEAF';
 
@@ -219,8 +214,9 @@ const uploadWithTimeout = async (
   mimeType: string,
   timeoutMs: number
 ): Promise<FileSystem.FileSystemUploadResult> => {
+  let timerId: ReturnType<typeof setTimeout> | undefined;
   const timeoutPromise = new Promise<never>((_, reject) => {
-    setTimeout(
+    timerId = setTimeout(
       () => reject(new Error(`Upload timed out after ${timeoutMs}ms`)),
       timeoutMs
     );
@@ -236,7 +232,13 @@ const uploadWithTimeout = async (
     },
   });
 
-  return Promise.race([uploadPromise, timeoutPromise]);
+  try {
+    return await Promise.race([uploadPromise, timeoutPromise]);
+  } finally {
+    if (timerId !== undefined) {
+      clearTimeout(timerId);
+    }
+  }
 };
 
 export const diagnoseTomatoLeaf = async ({
@@ -250,12 +252,13 @@ export const diagnoseTomatoLeaf = async ({
   const isVirtualSample = !normalizedUri || normalizedUri.startsWith('sample://');
 
   if (USE_REAL_BACKEND && !isVirtualSample) {
+    let tempDownloadedPath: string | null = null;
     try {
       let uploadUri = normalizedUri;
 
       if (uploadUri.startsWith('http://') || uploadUri.startsWith('https://')) {
-        const tempPath = `${FileSystem.cacheDirectory}leaf_scan_${Date.now()}.jpg`;
-        const downloaded = await FileSystem.downloadAsync(uploadUri, tempPath);
+        tempDownloadedPath = `${FileSystem.cacheDirectory}leaf_scan_${Date.now()}.jpg`;
+        const downloaded = await FileSystem.downloadAsync(uploadUri, tempDownloadedPath);
         uploadUri = downloaded.uri;
       }
 
@@ -279,9 +282,8 @@ export const diagnoseTomatoLeaf = async ({
             serverMessage = errPayload.detail;
           }
         } catch {
-          // Giữ thông báo mặc định
+          // Keep default Vietnamese guardrail message
         }
-        await sleep(350);
         throw new InvalidLeafImageError(serverMessage);
       }
 
@@ -298,8 +300,6 @@ export const diagnoseTomatoLeaf = async ({
 
       console.log(`[diagnosisApi] LIVE_BACKEND OK: ${data.disease_id} (${confidence}%)`);
 
-      await sleep(250);
-
       return {
         id: `diag-${Date.now()}`,
         diseaseId: mappedDiseaseId,
@@ -314,7 +314,7 @@ export const diagnoseTomatoLeaf = async ({
           data.bbox,
           `${diseaseNameVi} (${confidence}%)`
         ),
-        imageUri: uploadUri,
+        imageUri: normalizedUri,
         isSampleImage: Boolean(preset),
         timestamp: new Date().toISOString(),
         inferenceTimeMs: data.inference_time_ms ?? 120,
@@ -328,6 +328,10 @@ export const diagnoseTomatoLeaf = async ({
         '[diagnosisApi] Backend unreachable or failed, using offline VietGAP fallback:',
         error
       );
+    } finally {
+      if (tempDownloadedPath) {
+        await FileSystem.deleteAsync(tempDownloadedPath, { idempotent: true }).catch(() => {});
+      }
     }
   }
 

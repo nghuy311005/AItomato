@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     OPENWEATHER_API_KEY: Optional[str] = None
 
     MAX_IMAGE_SIZE_MB: int = 15
+    DEBUG_SAVE_UPLOADS: bool = False
 
     model_config = SettingsConfigDict(
         env_file=str(ENV_FILE_PATH),

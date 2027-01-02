@@ -124,37 +124,23 @@ class TomatoInferenceService:
         return cleaned
 
     @staticmethod
-    def _compute_foliage_ratio(image_bgr: np.ndarray) -> float:
-        """Compute fraction of pixels matching natural tomato foliage/lesion HSV tones."""
-        hsv = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2HSV)
-
+    def _build_foliage_mask(hsv: np.ndarray) -> np.ndarray:
+        """Build binary mask of natural tomato foliage and lesion HSV tones."""
         # Healthy green foliage (H: 25-95), yellowing/chlorotic (H: 15-30),
         # and necrotic leaf brown (H: 0-25) with moderate saturation to exclude gray/white walls.
         healthy_green = cv2.inRange(hsv, np.array([25, 30, 25]), np.array([95, 255, 255]))
         yellow_chlorotic = cv2.inRange(hsv, np.array([15, 35, 40]), np.array([30, 255, 255]))
-        necrotic_brown = cv2.inRange(hsv, np.array([0, 35, 20]), np.array([25, 255, 200]))
+        necrotic_brown = cv2.inRange(hsv, np.array([0, 32, 20]), np.array([25, 255, 200]))
 
-        foliage_mask = cv2.bitwise_or(healthy_green, yellow_chlorotic)
-        foliage_mask = cv2.bitwise_or(foliage_mask, necrotic_brown)
+        mask = cv2.bitwise_or(healthy_green, yellow_chlorotic)
+        return cv2.bitwise_or(mask, necrotic_brown)
 
-        total_pixels = max(image_bgr.shape[0] * image_bgr.shape[1], 1)
-        return float(np.count_nonzero(foliage_mask)) / float(total_pixels)
-
-    @classmethod
-    def _extract_leaf_roi(cls, image_bgr: np.ndarray) -> np.ndarray:
+    @staticmethod
+    def _extract_leaf_roi(image_bgr: np.ndarray, foliage_mask: np.ndarray) -> np.ndarray:
         """Crop tightly around the primary foliage region to remove distracting camera background."""
         height, width = image_bgr.shape[:2]
-        hsv = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2HSV)
-
-        # Focus on foliage-colored foreground so desks/walls/hands are excluded
-        green = cv2.inRange(hsv, np.array([25, 28, 25]), np.array([95, 255, 255]))
-        yellow = cv2.inRange(hsv, np.array([15, 32, 40]), np.array([30, 255, 255]))
-        brown = cv2.inRange(hsv, np.array([0, 32, 20]), np.array([25, 255, 200]))
-        mask = cv2.bitwise_or(green, yellow)
-        mask = cv2.bitwise_or(mask, brown)
-
         kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
-        mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
+        mask = cv2.morphologyEx(foliage_mask, cv2.MORPH_CLOSE, kernel)
         mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
 
         contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
@@ -162,7 +148,6 @@ class TomatoInferenceService:
             return image_bgr
 
         img_area = float(height * width)
-        # Prefer significant contours close to the center of the camera frame
         significant = [c for c in contours if cv2.contourArea(c) >= img_area * 0.03]
         if not significant:
             significant = [max(contours, key=cv2.contourArea)]
@@ -199,24 +184,6 @@ class TomatoInferenceService:
         roi = image_bgr[y1:y2, x1:x2]
         return roi if roi.size > 0 else image_bgr
 
-    @staticmethod
-    def _center_square_crop(image_bgr: np.ndarray, ratio: float = 0.85) -> np.ndarray:
-        """Return a centered square crop matching the camera framing guide."""
-        height, width = image_bgr.shape[:2]
-        side = max(32, int(min(height, width) * ratio))
-        y1 = max(0, (height - side) // 2)
-        x1 = max(0, (width - side) // 2)
-        return image_bgr[y1 : y1 + side, x1 : x1 + side]
-
-    @staticmethod
-    def _normalize_lighting(image_bgr: np.ndarray) -> np.ndarray:
-        """Apply mild CLAHE on luminance channel to stabilize dim or harsh outdoor lighting."""
-        lab = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2LAB)
-        l_ch, a_ch, b_ch = cv2.split(lab)
-        clahe = cv2.createCLAHE(clipLimit=1.8, tileGridSize=(8, 8))
-        l_norm = clahe.apply(l_ch)
-        return cv2.cvtColor(cv2.merge((l_norm, a_ch, b_ch)), cv2.COLOR_LAB2BGR)
-
     def predict(self, image_bgr: np.ndarray) -> DiagnosisResponse:
         """Run foliage guardrail, YOLOv8 classification (raw + flip + leaf ROI), HSV severity, and VietGAP lookup."""
         if image_bgr is None or image_bgr.size == 0:
@@ -224,15 +191,20 @@ class TomatoInferenceService:
 
         height, width = image_bgr.shape[:2]
 
-        # Save latest upload to temp directory for quick accuracy debugging (never in repo).
-        try:
-            debug_path = Path(tempfile.gettempdir()) / "tomatocare_last_upload.jpg"
-            cv2.imwrite(str(debug_path), image_bgr)
-        except OSError:
-            pass
+        if settings.DEBUG_SAVE_UPLOADS:
+            try:
+                debug_path = Path(tempfile.gettempdir()) / "tomatocare_last_upload.jpg"
+                cv2.imwrite(str(debug_path), image_bgr)
+            except OSError:
+                pass
+
+        # Convert BGR->HSV once and reuse across foliage guardrail, leaf ROI, and severity analysis.
+        hsv = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2HSV)
+        foliage_mask = self._build_foliage_mask(hsv)
+        total_pixels = max(height * width, 1)
+        foliage_ratio = float(np.count_nonzero(foliage_mask)) / float(total_pixels)
 
         # Step A: OpenCV plant/leaf color ratio check
-        foliage_ratio = self._compute_foliage_ratio(image_bgr)
         if foliage_ratio < _MIN_FOLIAGE_RATIO:
             logger.info(
                 "Rejected low foliage image (%dx%d, foliage_ratio=%.2f%%)",
@@ -244,8 +216,7 @@ class TomatoInferenceService:
                 "Không phát hiện lá cà chua trong ảnh. Vui lòng đưa camera lại gần và chụp rõ một chiếc lá cà chua."
             )
 
-        # Build clean TTA views WITHOUT CLAHE (CLAHE amplifies screen moiré/noise into fake Septoria dots).
-        leaf_roi = self._extract_leaf_roi(image_bgr)
+        leaf_roi = self._extract_leaf_roi(image_bgr, foliage_mask)
         roi_is_distinct = leaf_roi.shape[:2] != image_bgr.shape[:2]
         tta_views = [image_bgr, cv2.flip(image_bgr, 1)]
         weights_list = [0.55, 0.45]
@@ -263,7 +234,6 @@ class TomatoInferenceService:
                 "Verify that models/tomato_best.pt is a classification model."
             )
 
-        # Weighted average of softmax probabilities across clean views
         weights = np.array(weights_list, dtype=np.float32)
         prob_vectors = np.stack(
             [r.probs.data.detach().cpu().numpy().astype(np.float32) for r in results],
@@ -306,9 +276,10 @@ class TomatoInferenceService:
             )
 
         raw_label = _label_for(top1_idx)
-
         disease_id = self.normalize_class_name(raw_label)
-        severity_pct, severity_level, bbox = self._analyze_severity(image_bgr, disease_id)
+        severity_pct, severity_level, bbox = self._analyze_severity(
+            image_bgr, disease_id, hsv=hsv
+        )
 
         disease_info = self.disease_catalog.get(disease_id)
         if disease_info is None:
@@ -340,12 +311,14 @@ class TomatoInferenceService:
         self,
         image_bgr: np.ndarray,
         disease_id: str,
+        hsv: Optional[np.ndarray] = None,
     ) -> tuple[float, SeverityLevel, list[float]]:
         """Compute lesion severity percentage, Vietnamese tier, and normalized bbox."""
         if disease_id == _HEALTHY_CLASS_ID:
             return 0.0, "Khỏe mạnh", list(_HEALTHY_BBOX)
 
-        hsv = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2HSV)
+        if hsv is None:
+            hsv = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2HSV)
         leaf_mask = self._segment_leaf_mask(hsv)
         total_leaf_pixels = int(np.count_nonzero(leaf_mask))
 
