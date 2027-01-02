@@ -7,12 +7,14 @@
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
+      "bundleIdentifier": "com.tomatocare.ai",
       "infoPlist": {
         "NSCameraUsageDescription": "TomatoCare AI cần quyền truy cập camera để chụp ảnh lá cà chua phục vụ chẩn đoán bệnh.",
         "NSPhotoLibraryUsageDescription": "TomatoCare AI cần quyền truy cập thư viện ảnh để chọn ảnh lá cà chua cần phân tích."
       }
     },
     "android": {
+      "package": "com.tomatocare.ai",
       "permissions": [
         "android.permission.CAMERA",
         "android.permission.READ_EXTERNAL_STORAGE",

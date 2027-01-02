@@ -3,6 +3,12 @@ import { NativeModules } from 'react-native';
 const DEFAULT_API_BASE_URL = 'http://192.168.1.2:8000/api/v1';
 
 const resolveApiBaseUrl = (): string => {
+  const envUrl =
+    typeof process !== 'undefined' ? process.env?.EXPO_PUBLIC_API_URL?.trim() : undefined;
+  if (envUrl) {
+    return envUrl.replace(/\/+$/, '');
+  }
+
   try {
     const scriptUrl = (
       NativeModules as { SourceCode?: { scriptURL?: string } }
