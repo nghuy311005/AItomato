@@ -1,6 +1,6 @@
 import { NativeModules } from 'react-native';
 
-const DEFAULT_API_BASE_URL = 'http://192.168.1.15:8000/api/v1';
+const DEFAULT_API_BASE_URL = 'http://192.168.1.2:8000/api/v1';
 
 const resolveApiBaseUrl = (): string => {
   try {
